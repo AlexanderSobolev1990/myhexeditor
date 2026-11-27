@@ -1,0 +1,48 @@
+.TH MYHEXEDITOR-CLI 1 "@PROJECT_VERSION@" "myHexEditor" "User Commands"
+.SH NAME
+myhexeditor-cli \- streaming binary file tools without Qt
+.SH SYNOPSIS
+.B myhexeditor-cli
+.I COMMAND FILE
+.RI [ SECOND_FILE ]
+.RI [ OPTIONS ]
+.SH DESCRIPTION
+Read, search, compare and edit binary files using bounded working buffers and
+64-bit decimal or 0x-prefixed offsets. No display server or Qt is required.
+.SH COMMANDS
+info, dump, find, compare, hash, interpret, disassemble, patch, insert, delete,
+fill, replace, extract, xor, tags, recover, sessions.
+.SH OPTIONS
+.TP
+.B \-\-offset N
+Beginning of the byte range.
+.TP
+.B \-\-length N
+Length of the byte range.
+.TP
+.B \-\-hex BYTES
+Hexadecimal byte pairs; find and replace accept wildcard nibbles using ?.
+.TP
+.B \-\-text TEXT
+Search for UTF-8 text. Optional ASCII case folding uses --ignore-case.
+.TP
+.B \-\-output FILE
+Write the result to another file. Existing output requires --force.
+.TP
+.B \-\-in-place
+Explicitly permit atomic replacement of the input file.
+.TP
+.B \-\-json
+Write newline-delimited JSON records for supported analysis commands.
+.TP
+.B \-\-help
+Show all commands and options.
+.SH EXIT STATUS
+0: success; 1: differences found or no search match; 2: error; 130: interruption.
+.SH EXAMPLES
+.B myhexeditor-cli find firmware.bin --hex "DE AD BE EF"
+.PP
+.B myhexeditor-cli patch firmware.bin --offset 0x100 --hex "FF" --output patched.bin
+.SH SEE ALSO
+.BR myhexeditor (1),
+.BR myhexeditor-tui (1)

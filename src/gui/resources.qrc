@@ -1,0 +1,10 @@
+<RCC><qresource prefix="/icons">
+<file alias="myhexeditor_16.png">../../resources/icons/hicolor/16x16/apps/myhexeditor.png</file>
+<file alias="myhexeditor_24.png">../../resources/icons/hicolor/24x24/apps/myhexeditor.png</file>
+<file alias="myhexeditor_32.png">../../resources/icons/hicolor/32x32/apps/myhexeditor.png</file>
+<file alias="myhexeditor_48.png">../../resources/icons/hicolor/48x48/apps/myhexeditor.png</file>
+<file alias="myhexeditor_64.png">../../resources/icons/hicolor/64x64/apps/myhexeditor.png</file>
+<file alias="myhexeditor_128.png">../../resources/icons/hicolor/128x128/apps/myhexeditor.png</file>
+<file alias="myhexeditor_256.png">../../resources/icons/hicolor/256x256/apps/myhexeditor.png</file>
+<file alias="myhexeditor_512.png">../../resources/icons/hicolor/512x512/apps/myhexeditor.png</file>
+</qresource></RCC>

@@ -1,0 +1,29 @@
+.TH MYHEXEDITOR 1 "@PROJECT_VERSION@" "myHexEditor" "User Commands"
+.SH NAME
+myhexeditor \- graphical binary editor
+.SH SYNOPSIS
+.B myhexeditor
+.RB [ \-r ]
+.RI [ files ...]
+.SH DESCRIPTION
+Inspect and edit binary files with 64-bit offsets, hexadecimal and text columns,
+undo history, search, checksums and file comparison. Qt is used only by the GUI.
+.SH OPTIONS
+.TP
+.BR \-r , " \-\-read-only"
+Open files read-only.
+.TP
+.B \-\-version
+Print the application version.
+.TP
+.B \-\-help
+Show command line help.
+.SH FILES
+Settings follow XDG configuration locations. Recovery data is stored below
+$XDG_STATE_HOME/myHexEditor, or ~/.local/state/myHexEditor.
+.SH NOTES
+Saving uses a temporary file on the destination filesystem. Enough free space
+is required for the result. Symbolic links and multiple hard links require Save As.
+.SH SEE ALSO
+.BR myhexeditor-cli (1),
+.BR myhexeditor-tui (1)

@@ -1,0 +1,5 @@
+# Astra Qt 5.15.8 framework allocations outside the application ownership graph.
+# Observed stacks: QScroller::grabGesture and QScreen::QScreen (offscreen plugin).
+# Core/CLI/TUI tests use LeakSanitizer without suppressions.
+leak:QScroller::grabGesture
+leak:QScreen::QScreen

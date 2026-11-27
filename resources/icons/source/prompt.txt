@@ -1,0 +1,5 @@
+Tool: built-in image_gen (edit mode).
+Reference: the approved simple hex icon.
+Target green: #18B218, Fly terminal Linux.colorscheme, Color2=24,178,24.
+
+Edit only the foreground color in the attached myHexEditor icon. Match the normal ANSI green used by CMake compilation messages in the user's Fly terminal Linux color scheme: exact target RGB (24,178,24), hex #18B218. Recolor BOTH the lowercase centered word "hex" and the thin rounded-square outline to this same medium pure green. Compared to the reference this green should be darker, calmer, and have equal red and blue channels, with no chartreuse, yellow, cyan, emerald, or neon glow. Preserve the exact existing simple composition, typography, centered lowercase lettering, icon proportions, dark charcoal background, and transparent outside corners. Do not add symbols, detail, falling code, shadows, gloss, or any extra text. Clean antialiasing; output a single square PNG.

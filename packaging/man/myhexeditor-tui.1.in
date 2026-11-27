@@ -1,0 +1,24 @@
+.TH MYHEXEDITOR-TUI 1 "@PROJECT_VERSION@" "myHexEditor" "User Commands"
+.SH NAME
+myhexeditor-tui \- interactive terminal binary editor without Qt
+.SH SYNOPSIS
+.B myhexeditor-tui
+.RB [ \-r ]
+.RI [ files ...]
+.SH DESCRIPTION
+Edit binary files in an interactive terminal, including SSH sessions.
+F1 displays keyboard help. The terminal must have at least 58 columns and 8 rows.
+.SH KEYS
+F2 or Ctrl+S: save. F3: search. F4: read-only toggle. F5: go to offset.
+F6: selection anchor. F7: fill. F8: delete. F9: undo. Ctrl+Y: redo.
+F10 or Ctrl+Q: quit. Tab: hexadecimal/text input. Insert: insert/overwrite.
+Ctrl+O: open another document. F11/F12: switch documents.
+Ctrl+E: export selection. Ctrl+P: interpreter. Ctrl+D: disassembler.
+Ctrl+K: checksum. Ctrl+G: compare files. Escape: cancel.
+.SH RECOVERY
+.B myhexeditor-tui --recover SESSION_DIRECTORY
+restores the latest durable checkpoint. Unsaved changes require an explicit
+save or discard choice before normal exit.
+.SH SEE ALSO
+.BR myhexeditor (1),
+.BR myhexeditor-cli (1)

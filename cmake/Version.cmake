@@ -1,0 +1,4 @@
+set(V_MAJOR 0)
+set(V_MINOR 0)
+set(V_REVISION 1)
+set(VERSION "${V_MAJOR}.${V_MINOR}.${V_REVISION}")

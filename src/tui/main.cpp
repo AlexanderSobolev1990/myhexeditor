@@ -1,0 +1,537 @@
+//----------------------------------------------------------------------------------------------------------------------
+/// \file main.cpp
+/// \brief Терминальный интерфейс: 64-битные адреса, редактирование и анализ без Qt
+
+#include "analysis/analysis.hpp"
+
+#include <algorithm>
+#include <clocale>
+#include <csignal>
+#include <curses.h>
+#include <iostream>
+#include <sstream>
+#include <unistd.h>
+
+using namespace MyHexEditor;
+
+namespace
+{
+volatile std::sig_atomic_t interrupted = 0;
+void interrupt(int)
+{
+    interrupted = 1;
+}
+
+struct Terminal
+{
+    Terminal()
+    {
+        if( !::isatty(0) || !::isatty(1) ) {
+            throw Error("TUI requires an interactive terminal");
+        }
+        std::setlocale(LC_ALL, "");
+        if( !initscr() ) {
+            throw Error("Cannot initialize terminal");
+        }
+        raw();
+        noecho();
+        keypad(stdscr, true);
+        timeout(200);
+        curs_set(0);
+        if( has_colors() ) {
+            start_color();
+            use_default_colors();
+            init_pair(1, COLOR_GREEN, -1);
+            init_pair(2, COLOR_BLACK, COLOR_GREEN);
+        }
+        std::signal(SIGINT, interrupt);
+        std::signal(SIGTERM, interrupt);
+    }
+    ~Terminal()
+    {
+        endwin();
+    }
+};
+
+class Editor
+{
+public:
+    std::vector<std::unique_ptr<Document>> documents;
+    bool readOnly = false;
+    std::size_t current = 0;
+    Document &doc()
+    {
+        return *documents[current];
+    }
+    Offset cursor = 0, top = 0, anchor = 0;
+    bool marking = false, text = false, insert = false;
+    int pending = -1;
+    std::string message;
+    Search search;
+    std::vector<Offset> differences;
+    std::size_t differenceIndex = 0;
+
+    std::pair<Offset, Offset> range()
+    {
+        if( marking ) {
+            return {std::min(anchor, cursor), std::max(anchor, cursor) - std::min(anchor, cursor)};
+        }
+        return {cursor, cursor < doc().size() ? 1 : 0};
+    }
+    std::string prompt(const std::string &label, std::string value = {})
+    {
+        curs_set(1);
+        for( ;; ) {
+            move(std::max(0, LINES - 2), 0);
+            clrtoeol();
+            addnstr((label + value).c_str(), std::max(0, COLS - 1));
+            refresh();
+            const int key = getch();
+            if( key == ERR || key == KEY_RESIZE ) {
+                if( !interrupted ) {
+                    continue;
+                }
+            }
+            if( key == 27 || interrupted ) {
+                curs_set(0);
+                throw Cancelled();
+            }
+            if( key == '\n' || key == '\r' ) {
+                break;
+            }
+            if( key == KEY_BACKSPACE || key == 127 || key == 8 ) {
+                if( !value.empty() ) {
+                    value.pop_back();
+                }
+            } else if( key >= 32 && key <= 255 && value.size() < 65536 ) {
+                value += static_cast<char>(key);
+            }
+        }
+        curs_set(0);
+        return value;
+    }
+    Task task()
+    {
+        Task result;
+        result.progress = [](Offset done, Offset total) {
+            if( interrupted ) {
+                throw Cancelled();
+            }
+            timeout(0);
+            const int key = getch();
+            timeout(200);
+            if( key == 27 || key == 3 ) {
+                throw Cancelled();
+            }
+            move(std::max(0, LINES - 2), 0);
+            clrtoeol();
+            printw("Working: %u%%  Esc cancels",
+                   total ? static_cast<unsigned>(static_cast<long double>(done) * 100 / total) : 100U);
+            refresh();
+        };
+        return result;
+    }
+    void writable()
+    {
+        if( readOnly ) {
+            throw Error("Read-only mode; F4 enables editing");
+        }
+    }
+    void changed()
+    {
+        pending = -1;
+        marking = false;
+        cursor = std::min(cursor, doc().size());
+        doc().checkpoint();
+    }
+    void save()
+    {
+        writable();
+        const auto path = doc().path().empty() ? prompt("Save as: ") : doc().path();
+        doc().save(path, task());
+        message = "Saved";
+    }
+    bool allowClose()
+    {
+        if( !doc().dirty() ) {
+            return true;
+        }
+        const auto answer = prompt("Unsaved changes: save / discard / cancel? ");
+        if( answer == "save" || answer == "s" ) {
+            save();
+            return true;
+        }
+        return answer == "discard" || answer == "d";
+    }
+    void page(const std::string &content)
+    {
+        std::vector<std::string> lines;
+        std::istringstream input(content);
+        std::string line;
+        while( std::getline(input, line) ) {
+            lines.push_back(line);
+        }
+        std::size_t start = 0;
+        for( ;; ) {
+            erase();
+            for( int row = 0; row < std::max(1, LINES - 1) && start + static_cast<std::size_t>(row) < lines.size();
+                 ++row ) {
+                mvaddnstr(row, 0, lines[start + static_cast<std::size_t>(row)].c_str(), std::max(0, COLS - 1));
+            }
+            mvaddnstr(std::max(0, LINES - 1), 0, "Up/Down scroll | Esc/Enter returns", std::max(0, COLS - 1));
+            refresh();
+            const int key = getch();
+            if( key == 27 || key == '\n' || interrupted ) {
+                break;
+            }
+            if( key == KEY_DOWN && start + 1 < lines.size() ) {
+                ++start;
+            }
+            if( key == KEY_UP && start ) {
+                --start;
+            }
+            if( key == KEY_NPAGE ) {
+                start = std::min(lines.empty() ? 0 : lines.size() - 1,
+                                 start + static_cast<std::size_t>(std::max(1, LINES - 2)));
+            }
+            if( key == KEY_PPAGE ) {
+                const auto step = static_cast<std::size_t>(std::max(1, LINES - 2));
+                start = start > step ? start - step : 0;
+            }
+        }
+    }
+    void findNext(bool backward, bool ask)
+    {
+        if( ask ) {
+            search = parseSearchHex(prompt("Find HEX (?? wildcard): "));
+        }
+        if( search.bytes.empty() ) {
+            throw Error("Set a search pattern with F3");
+        }
+        bool found = false;
+        auto match = [&](Offset offset) {
+            cursor = offset;
+            found = true;
+            return false;
+        };
+        const auto state = doc().snapshot();
+        if( backward ) {
+            const auto overlap = static_cast<Offset>(search.bytes.size() - 1);
+            const auto end = cursor + std::min(overlap, state.size() - cursor);
+            find(
+                state, search, 0, end, [&](Offset at) { return at < cursor ? match(at) : true; }, task(), true);
+            if( !found ) {
+                find(state, search, cursor, doc().size() - cursor, match, task(), true);
+            }
+        } else {
+            const auto start = std::min(cursor + (ask ? 0 : 1), doc().size());
+            find(state, search, start, doc().size() - start, match, task());
+            if( !found ) {
+                const auto end = start + std::min<Offset>(search.bytes.size() - 1, state.size() - start);
+                find(
+                    state, search, 0, end, [&](Offset at) { return at < start ? match(at) : true; }, task());
+            }
+        }
+        message = found ? "Match found" : "No match";
+    }
+    void draw()
+    {
+        erase();
+        if( COLS < 58 || LINES < 8 ) {
+            addstr("Resize terminal to at least 58 columns and 8 rows");
+            refresh();
+            return;
+        }
+        const Offset columns = COLS >= 88 ? 16 : 8, rows = static_cast<Offset>(LINES - 5);
+        cursor = std::min(cursor, doc().size());
+        if( cursor < top || cursor - top >= rows * columns ) {
+            top = cursor / columns * columns;
+        }
+        top = top / columns * columns;
+        attron(COLOR_PAIR(1) | A_BOLD);
+        const auto title = "myHexEditor " MYHEXEDITOR_VERSION " | " +
+                           (doc().path().empty() ? "Untitled" : doc().path()) + (doc().dirty() ? " *" : "");
+        mvaddnstr(0, 0, title.c_str(), COLS - 1);
+        attroff(COLOR_PAIR(1) | A_BOLD);
+        mvprintw(1, 0, "%s %s %s | address 0x%llX | size %llu | tab %zu/%zu", readOnly ? "RO" : "RW",
+                 insert ? "INS" : "OVR", text ? "TEXT" : "HEX", static_cast<unsigned long long>(cursor),
+                 static_cast<unsigned long long>(doc().size()), current + 1, documents.size());
+        const auto state = doc().snapshot();
+        for( Offset row = 0; row < rows; ++row ) {
+            const auto at = top + row * columns;
+            if( at > doc().size() ) {
+                break;
+            }
+            const auto bytes = state.read(at, static_cast<std::size_t>(std::min(columns, doc().size() - at)));
+            const int y = static_cast<int>(row) + 2;
+            mvprintw(y, 0, "%016llX ", static_cast<unsigned long long>(at));
+            for( Offset column = 0; column < columns; ++column ) {
+                const auto pos = at + column;
+                if( pos == cursor ) {
+                    attron(A_REVERSE | A_BOLD);
+                } else if( marking && pos >= std::min(anchor, cursor) && pos < std::max(anchor, cursor) ) {
+                    attron(COLOR_PAIR(2));
+                }
+                const int x = 18 + static_cast<int>(column) * 3;
+                if( column < bytes.size() ) {
+                    const auto byte = bytes[static_cast<std::size_t>(column)];
+                    mvprintw(y, x, "%02X", static_cast<unsigned>(byte));
+                    mvaddch(y, 19 + static_cast<int>(columns * 3 + column), byte >= 32 && byte < 127 ? byte : '.');
+                } else if( pos == cursor ) {
+                    mvaddstr(y, x, "__");
+                }
+                attroff(A_REVERSE | A_BOLD | COLOR_PAIR(2));
+            }
+        }
+        mvaddnstr(LINES - 3, 0, pending >= 0 ? "Type second hex digit; Esc cancels" : message.c_str(), COLS - 1);
+        mvaddnstr(LINES - 2, 0, "F1 Help F2 Save F3 Find F4 RO/RW F5 Go F6 Mark F9 Undo F10 Quit", COLS - 1);
+        mvaddnstr(LINES - 1, 0, "Tab HEX/Text | Ins Insert/Overwrite | Ctrl+Y Redo | Ctrl+O Open", COLS - 1);
+        refresh();
+    }
+    bool key(int key)
+    {
+        const auto columns = static_cast<Offset>(COLS >= 88 ? 16 : 8);
+        const auto pageSize = columns * static_cast<Offset>(std::max(1, LINES - 5));
+        if( key == ERR ) {
+            return true;
+        }
+        if( key == KEY_F(10) || key == 17 ) {
+            for( std::size_t i = 0; i < documents.size(); ++i ) {
+                current = i;
+                if( !allowClose() ) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if( key == 27 ) {
+            pending = -1;
+            marking = false;
+            message.clear();
+        } else if( key == KEY_LEFT ) {
+            if( cursor ) {
+                --cursor;
+            }
+            pending = -1;
+        } else if( key == KEY_RIGHT ) {
+            if( cursor < doc().size() ) {
+                ++cursor;
+            }
+            pending = -1;
+        } else if( key == KEY_UP ) {
+            cursor = cursor >= columns ? cursor - columns : 0;
+            pending = -1;
+        } else if( key == KEY_DOWN ) {
+            cursor += std::min(columns, doc().size() - cursor);
+            pending = -1;
+        } else if( key == KEY_PPAGE ) {
+            cursor = cursor > pageSize ? cursor - pageSize : 0;
+            pending = -1;
+        } else if( key == KEY_NPAGE ) {
+            cursor += std::min(pageSize, doc().size() - cursor);
+            pending = -1;
+        } else if( key == KEY_HOME ) {
+            cursor = 0;
+            pending = -1;
+        } else if( key == KEY_END ) {
+            cursor = doc().size();
+            pending = -1;
+        } else if( key == '\t' ) {
+            text = !text;
+            pending = -1;
+        } else if( key == KEY_IC ) {
+            insert = !insert;
+            pending = -1;
+        } else if( key == KEY_F(2) || key == 19 ) {
+            save();
+        } else if( key == KEY_F(4) ) {
+            readOnly = !readOnly;
+        } else if( key == KEY_F(5) ) {
+            const auto at = parseOffset(prompt("Address (decimal or 0xHEX): "));
+            checkRange(at, 0, doc().size());
+            cursor = at;
+            pending = -1;
+        } else if( key == KEY_F(6) ) {
+            marking = !marking;
+            anchor = cursor;
+        } else if( key == KEY_F(9) || key == 26 ) {
+            writable();
+            doc().undo();
+            changed();
+        } else if( key == 25 ) {
+            writable();
+            doc().redo();
+            changed();
+        } else if( key == KEY_F(3) || key == 6 ) {
+            findNext(false, true);
+        } else if( key == KEY_F(15) ) {
+            findNext(true, false);
+        } else if( key == 14 ) {
+            findNext(false, false);
+        } else if( key == KEY_DC || key == KEY_F(8) ) {
+            writable();
+            const auto selected = range();
+            doc().replace(selected.first, selected.second, {});
+            cursor = selected.first;
+            changed();
+        } else if( key == KEY_F(7) ) {
+            writable();
+            const auto selected = range();
+            const auto pattern = parseHex(prompt("Fill HEX: "));
+            doc().fill(selected.first, selected.second, selected.second, pattern);
+            changed();
+        } else if( key == 15 ) {
+            const auto path = prompt("Open file: ");
+            std::unique_ptr<Document> next(new Document(path));
+            documents.push_back(std::move(next));
+            current = documents.size() - 1;
+            cursor = top = 0;
+            marking = false;
+        } else if( key == KEY_F(11) || key == KEY_F(12) ) {
+            current = (current + (key == KEY_F(11) ? 1 : documents.size() - 1)) % documents.size();
+            cursor = top = 0;
+            marking = false;
+        } else if( key == 12 ) {
+            const auto start = parseOffset(prompt("Selection start: "));
+            const auto count = parseOffset(prompt("Selection length: "));
+            checkRange(start, count, doc().size());
+            anchor = start;
+            cursor = start + count;
+            marking = true;
+        } else if( key == 5 ) {
+            const auto selected = range();
+            const auto path = prompt("Export selection to: ");
+            struct stat st
+            {
+            };
+            if( ::stat(path.c_str(), &st) == 0 ) {
+                throw Error("Export file already exists");
+            }
+            doc().exportRange(path, selected.first, selected.second, task());
+            message = "Export complete";
+        } else if( key == 16 ) {
+            page(interpret(
+                doc().snapshot().read(cursor, static_cast<std::size_t>(std::min<Offset>(8, doc().size() - cursor))),
+                false));
+        } else if( key == 4 ) {
+            page(disassemble(
+                doc().snapshot().read(cursor, static_cast<std::size_t>(std::min<Offset>(4096, doc().size() - cursor))),
+                cursor, 64));
+        } else if( key == 11 ) {
+            const auto algorithm = prompt("Hash algorithm: ", "sha256");
+            const auto selected = marking ? range() : std::make_pair(Offset(0), doc().size());
+            page(algorithm + ": " + checksum(doc().snapshot(), algorithm, selected.first, selected.second, task()));
+        } else if( key == 7 ) {
+            Snapshot other(std::make_shared<FileSource>(prompt("Compare with: ")));
+            differences.clear();
+            compare(
+                doc().snapshot(), other,
+                [&](Difference difference) {
+                    differences.push_back(difference.offset);
+                    return differences.size() < 10000;
+                },
+                task());
+            differenceIndex = 0;
+            if( !differences.empty() ) {
+                cursor = std::min(differences[0], doc().size());
+            }
+            message = std::to_string(differences.size()) + " ranges (limit 10000); ] next difference";
+        } else if( key == ']' && !text && !differences.empty() ) {
+            differenceIndex = (differenceIndex + 1) % differences.size();
+            cursor = std::min(differences[differenceIndex], doc().size());
+        } else if( key == KEY_F(1) ) {
+            page("myHexEditor TUI " MYHEXEDITOR_VERSION
+                 "\n\nArrows / PgUp / PgDn / Home / End: navigate\nF5: address; Ctrl+L: select range; F6: mark\nHEX "
+                 "digit pairs edit one byte; Tab switches to ASCII text\nIns: insert/overwrite; F4: "
+                 "read-only\nF2/Ctrl+S: save; F9/Ctrl+Z: undo; Ctrl+Y: redo\nF7: fill; Delete/F8: delete "
+                 "selection\nF3: find HEX; Ctrl+N: next; Shift+F3: previous\nCtrl+O: open; F11/F12: switch "
+                 "documents\nCtrl+E: export selection; Ctrl+P: interpreter\nCtrl+D: x86-64 disassembly; Ctrl+K: "
+                 "checksum\nCtrl+G: compare; ]: next difference\nEsc cancels prompts and long operations\nF10/Ctrl+Q: "
+                 "quit\nRecovery checkpoint follows each completed edit.\n");
+        } else if( key == KEY_RESIZE ) {
+            top = cursor;
+        } else if( key >= 32 && key < 127 ) {
+            writable();
+            int digit = -1;
+            if( key >= '0' && key <= '9' ) {
+                digit = key - '0';
+            }
+            if( key >= 'a' && key <= 'f' ) {
+                digit = key - 'a' + 10;
+            }
+            if( key >= 'A' && key <= 'F' ) {
+                digit = key - 'A' + 10;
+            }
+            if( text || (digit >= 0 && pending >= 0) ) {
+                const auto byte = static_cast<std::uint8_t>(text ? key : pending * 16 + digit);
+                const auto selected = range();
+                const auto at = marking ? selected.first : cursor;
+                const Offset removed = marking ? selected.second : (!insert && cursor < doc().size() ? 1 : 0);
+                doc().replace(at, removed, {byte});
+                cursor = at + 1;
+                changed();
+            } else if( digit >= 0 ) {
+                pending = digit;
+            }
+        }
+        return true;
+    }
+};
+} // namespace
+
+int main(int argc, char **argv)
+{
+    try {
+        if( argc == 2 && std::string(argv[1]) == "--version" ) {
+            std::cout << "myhexeditor-tui " MYHEXEDITOR_VERSION "\n";
+            return 0;
+        }
+        if( argc == 2 && std::string(argv[1]) == "--help" ) {
+            std::cout << "Usage: myhexeditor-tui [-r] [FILE ...]\n       myhexeditor-tui --recover SESSION\nF1 shows "
+                         "keyboard help.\n";
+            return 0;
+        }
+        Editor editor;
+        for( int i = 1; i < argc; ++i ) {
+            const std::string argument = argv[i];
+            if( argument == "-r" ) {
+                editor.readOnly = true;
+            } else if( argument == "--recover" ) {
+                if( ++i >= argc ) {
+                    throw Error("Missing recovery session");
+                }
+                editor.documents.push_back(Document::recover(argv[i]));
+            } else if( argument.compare(0, 2, "--") == 0 ) {
+                throw Error("Unknown option: " + argument);
+            } else {
+                editor.documents.emplace_back(new Document(argument));
+            }
+        }
+        if( editor.documents.empty() ) {
+            editor.documents.emplace_back(new Document);
+        }
+        Terminal terminal;
+        bool running = true;
+        while( running && !interrupted ) {
+            try {
+                editor.draw();
+                running = editor.key(getch());
+            } catch( const Cancelled & ) {
+                editor.message = "Cancelled";
+            } catch( const std::exception &error ) {
+                editor.message = error.what();
+            }
+        }
+        if( interrupted ) {
+            for( auto &document : editor.documents ) {
+                document->checkpoint();
+            }
+            endwin();
+            ::_exit(130);
+        }
+        return 0;
+    } catch( const std::exception &error ) {
+        std::cerr << "myhexeditor-tui: " << error.what() << '\n';
+        return 2;
+    }
+}

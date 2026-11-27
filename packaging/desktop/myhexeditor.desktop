@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=myHexEditor
+GenericName=Binary editor
+GenericName[ru]=Двоичный редактор
+Comment=Inspect and edit binary files
+Comment[ru]=Просмотр, анализ и редактирование двоичных файлов
+Exec=/opt/myHexEditor/bin/myHexEditor %F
+Icon=myhexeditor
+Terminal=false
+Categories=Utility;
+MimeType=application/octet-stream;
+StartupNotify=true
+StartupWMClass=myHexEditor

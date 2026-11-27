@@ -1,0 +1,3 @@
+if(NOT "@CMAKE_BUILD_TYPE@" STREQUAL "Release")
+    message(FATAL_ERROR "Distribution packages must be built from Release: ./build.sh --type Release --package")
+endif()
