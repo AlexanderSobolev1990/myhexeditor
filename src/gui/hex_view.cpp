@@ -99,10 +99,14 @@ std::pair<Offset, Offset> HexView::selection() const
 
 void HexView::setReadOnly(bool value)
 {
+    if( readOnly_ == value ) {
+        return;
+    }
     readOnly_ = value;
     pending_ = -1;
     viewport()->update();
     emit cursorMoved();
+    emit readOnlyChanged(value);
 }
 void HexView::setBusy(bool value)
 {
@@ -156,7 +160,8 @@ void HexView::syncScroll()
 
 void HexView::ensureVisible()
 {
-    const auto row = cursor_ / static_cast<Offset>(columns_);
+    const auto visibleCursor = mousePressed_ && mouseSelecting_ && cursor_ > anchor_ ? cursor_ - 1 : cursor_;
+    const auto row = visibleCursor / static_cast<Offset>(columns_);
     const auto visible = static_cast<Offset>(std::max(1, viewport()->height() / lineHeight() - 1));
     if( row < topRow_ ) {
         topRow_ = row;
@@ -474,11 +479,11 @@ Offset HexView::hit(const QPoint &point, bool *text) const
     const int x = point.x() + horizontalScrollBar()->value();
     const int row = std::max(0, point.y() / lineHeight() - 1);
     int column = 0;
-    const bool ascii = x >= textX();
+    const bool ascii = x >= textX() - 1;
     if( ascii ) {
-        column = std::max(0, (x - textX()) / charWidth());
+        column = std::max(0, (x - textX() + 1) / charWidth());
     } else {
-        while( column + 1 < columns_ && x >= hexX(column + 1) ) {
+        while( column + 1 < columns_ && x >= hexX(column + 1) - 1 ) {
             ++column;
         }
     }
@@ -492,19 +497,64 @@ Offset HexView::hit(const QPoint &point, bool *text) const
 
 void HexView::mousePressEvent(QMouseEvent *event)
 {
-    if( event->button() == Qt::LeftButton && event->pos().y() >= lineHeight() ) {
+    const auto x = event->pos().x() + horizontalScrollBar()->value();
+    if( event->button() == Qt::LeftButton && event->pos().y() >= lineHeight() && x >= hexX(0) - 1 &&
+        x < textX() + columns_ * charWidth() ) {
         setFocus();
-        setCursor(hit(event->pos(), &text_), event->modifiers().testFlag(Qt::ShiftModifier));
+        const auto offset = hit(event->pos(), &text_);
+        mousePressed_ = true;
+        mouseSelecting_ = event->modifiers().testFlag(Qt::ShiftModifier);
+        mousePoint_ = event->pos();
+        mouseAnchor_ = mouseSelecting_ ? (anchor_ > cursor_ ? anchor_ - 1 : anchor_) : offset;
+        if( mouseSelecting_ ) {
+            selectMouseByte(offset);
+        } else {
+            setCursor(offset);
+        }
+        event->accept();
     }
 }
+
+void HexView::selectMouseByte(Offset offset)
+{
+    // Мышь указывает на байты; ядро хранит исключённую правую границу диапазона.
+    if( offset >= mouseAnchor_ ) {
+        anchor_ = mouseAnchor_;
+        cursor_ = offset + (offset < snapshot_.size() ? 1 : 0);
+    } else {
+        anchor_ = mouseAnchor_ + (mouseAnchor_ < snapshot_.size() ? 1 : 0);
+        cursor_ = offset;
+    }
+    pending_ = -1;
+    ensureVisible();
+    emit cursorMoved();
+}
+
 void HexView::mouseMoveEvent(QMouseEvent *event)
 {
-    if( event->buttons().testFlag(Qt::LeftButton) ) {
-        setCursor(hit(event->pos()), true);
+    if( mousePressed_ && event->buttons().testFlag(Qt::LeftButton) && event->pos() != mousePoint_ ) {
+        mouseSelecting_ = true;
+        mousePoint_ = event->pos();
+        selectMouseByte(hit(event->pos()));
+        event->accept();
     }
 }
+
+void HexView::mouseReleaseEvent(QMouseEvent *event)
+{
+    if( mousePressed_ && event->button() == Qt::LeftButton ) {
+        if( event->pos() != mousePoint_ ) {
+            mouseSelecting_ = true;
+            selectMouseByte(hit(event->pos()));
+        }
+        mousePressed_ = mouseSelecting_ = false;
+        event->accept();
+    }
+}
+
 void HexView::focusOutEvent(QFocusEvent *event)
 {
+    mousePressed_ = mouseSelecting_ = false;
     pending_ = -1;
     viewport()->update();
     QAbstractScrollArea::focusOutEvent(event);
@@ -559,7 +609,13 @@ void HexView::keyPressEvent(QKeyEvent *event)
             select(0, snapshot_.size());
             return;
         }
-        if( event->key() == Qt::Key_Tab ) {
+        if( (event->key() == Qt::Key_Tab || event->key() == Qt::Key_Backtab) &&
+            !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) ) {
+            pending_ = -1;
+            emit tabRequested(event->key() == Qt::Key_Backtab || extend ? -1 : 1);
+            return;
+        }
+        if( event->key() == Qt::Key_F6 ) {
             text_ = !text_;
             pending_ = -1;
             emit cursorMoved();

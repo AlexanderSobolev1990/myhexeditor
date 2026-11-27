@@ -8,6 +8,12 @@ myhexeditor \- graphical binary editor
 .SH DESCRIPTION
 Inspect and edit binary files with 64-bit offsets, hexadecimal and text columns,
 undo history, search, checksums and file comparison. Qt is used only by the GUI.
+Existing files open read-only. The Edit mode checkbox enables editing separately
+for each tab and turns red when checked. Tab and Shift+Tab cycle through files
+from the editor or tab bar; F6 switches hexadecimal/text input.
+Saving changes asks for confirmation; Cancel is the default. Save As confirms
+overwriting an existing destination. Closing a modified document offers Save,
+Discard or Cancel without repeating the save confirmation.
 .SH INTERPRETER
 UnixTime 32 and UnixTime 64 interpret integer seconds since 1970-01-01 00:00:00 UTC.
 Dates are displayed in UTC regardless of the machine's local timezone.
@@ -16,7 +22,7 @@ read from the beginning of the selection; otherwise bytes at the cursor are used
 .SH OPTIONS
 .TP
 .BR \-r , " \-\-read-only"
-Open files read-only.
+Open files read-only (the default).
 .TP
 .B \-\-version
 Print the application version.

@@ -57,6 +57,8 @@ public:
 signals:
     void changed();
     void cursorMoved();
+    void readOnlyChanged(bool value);
+    void tabRequested(int direction);
     void problem(const QString &message);
     void copyRequested();
     void pasteRequested();
@@ -68,6 +70,7 @@ protected:
     void keyPressEvent(QKeyEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
     void focusOutEvent(QFocusEvent *) override;
     void changeEvent(QEvent *) override;
@@ -78,6 +81,7 @@ protected:
 
 private:
     Offset hit(const QPoint &point, bool *text = nullptr) const;
+    void selectMouseByte(Offset offset);
     void ensureVisible();
     void syncScroll();
     void typeText(const QString &text);
@@ -90,9 +94,12 @@ private:
     std::shared_ptr<Document> document_;
     Snapshot snapshot_;
     Offset cursor_ = 0, anchor_ = 0, topRow_ = 0;
+    Offset mouseAnchor_ = 0;
+    QPoint mousePoint_;
     std::uint64_t revision_ = 0;
     int columns_ = 16, pending_ = -1;
     bool readOnly_ = false, insert_ = false, text_ = false, busy_ = false, decimal_ = false;
+    bool mousePressed_ = false, mouseSelecting_ = false;
     QByteArray encoding_ = "ISO-8859-1";
     struct AnnotationState
     {

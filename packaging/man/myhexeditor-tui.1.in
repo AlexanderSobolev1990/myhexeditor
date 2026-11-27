@@ -15,6 +15,11 @@ F10 or Ctrl+Q: quit. Tab: hexadecimal/text input. Insert: insert/overwrite.
 Ctrl+O: open another document. F11/F12: switch documents.
 Ctrl+E: export selection. Ctrl+P: interpreter. Ctrl+D: disassembler.
 Ctrl+K: checksum. Ctrl+G: compare files. Escape: cancel.
+Ctrl+B: choose auto, 8, 16 or 32 bytes per row. Auto uses 16 bytes,
+or 8 in a narrow window. 32 bytes require at least 148 terminal columns.
+Narrower windows temporarily reduce the displayed row width.
+RW (read/write mode) is red on color terminals. The byte cursor uses dark
+digits on a light gray background. Terminal settings control the monospace font.
 .SH RECOVERY
 .B myhexeditor-tui --recover SESSION_DIRECTORY
 restores the latest durable checkpoint. Unsaved changes require an explicit

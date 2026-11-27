@@ -24,6 +24,7 @@
 #include <QFormLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -138,6 +139,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     tabs_->setObjectName("documentTabs");
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
+    tabs_->tabBar()->installEventFilter(this);
     setCentralWidget(tabs_);
     connect(tabs_, &QTabWidget::currentChanged, this, [this] { refresh(); });
     connect(tabs_, &QTabWidget::tabCloseRequested, this, [this](int index) { safe([&] { closeTab(index); }); });
@@ -201,6 +203,27 @@ HexView *MainWindow::currentView() const
 bool MainWindow::busy() const
 {
     return busy_;
+}
+
+void MainWindow::switchTab(int direction)
+{
+    if( !busy_ && tabs_->count() ) {
+        tabs_->setCurrentIndex((tabs_->currentIndex() + direction + tabs_->count()) % tabs_->count());
+        currentView()->setFocus();
+    }
+}
+
+bool MainWindow::eventFilter(QObject *object, QEvent *event)
+{
+    if( object == tabs_->tabBar() && event->type() == QEvent::KeyPress ) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if( (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) &&
+            !(key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) ) {
+            switchTab(key->key() == Qt::Key_Backtab || key->modifiers().testFlag(Qt::ShiftModifier) ? -1 : 1);
+            return true;
+        }
+    }
+    return QMainWindow::eventFilter(object, event);
 }
 
 void MainWindow::safe(const std::function<void()> &operation)
@@ -348,6 +371,17 @@ void MainWindow::buildMenus()
             }
         },
         true);
+
+    editMode_ = new QCheckBox("Edit mode", toolbar);
+    editMode_->setObjectName("editMode");
+    editMode_->setStyleSheet("QCheckBox:checked { color: #d02020; }");
+    editMode_->setToolTip(text("Разрешить изменение текущего документа", "Allow editing the current document"));
+    toolbar->addWidget(editMode_);
+    connect(editMode_, &QCheckBox::toggled, this, [this](bool checked) {
+        if( currentView() && !busy_ ) {
+            currentView()->setReadOnly(!checked);
+        }
+    });
 
     auto *view = menuBar()->addMenu(text("&Вид", "&View"));
     auto *columns = view->addMenu(text("Байтов в строке", "Bytes per row"));
@@ -586,6 +620,7 @@ void MainWindow::addDocument(std::shared_ptr<Document> document)
         view->setFont(settings.value("font").value<QFont>());
     }
     view->setEncoding(encoding_->currentText().toLatin1());
+    view->setReadOnly(!view->document()->path().empty());
     tabs_->addTab(view, text("Без имени", "Untitled"));
     tabs_->setCurrentWidget(view);
     connect(view, &HexView::changed, this, [this, view] {
@@ -597,6 +632,8 @@ void MainWindow::addDocument(std::shared_ptr<Document> document)
         checkpointTimer_->start();
     });
     connect(view, &HexView::cursorMoved, this, [this] { updateDetails(); });
+    connect(view, &HexView::readOnlyChanged, this, [this] { refresh(); });
+    connect(view, &HexView::tabRequested, this, &MainWindow::switchTab);
     connect(view, &HexView::problem, this,
             [this](const QString &message) { QMessageBox::warning(this, "myHexEditor", message); });
     connect(view, &HexView::copyRequested, this, [this] { safe([&] { copy(); }); });
@@ -609,7 +646,7 @@ void MainWindow::addDocument(std::shared_ptr<Document> document)
     view->setFocus();
 }
 
-void MainWindow::openPath(const QString &path, bool readOnly)
+void MainWindow::openPath(const QString &path)
 {
     if( busy_ ) {
         return;
@@ -637,13 +674,6 @@ void MainWindow::openPath(const QString &path, bool readOnly)
         } catch( const std::exception &error ) {
             statusBar()->showMessage(QString::fromUtf8(error.what()), 10000);
         }
-    }
-    currentView()->setReadOnly(readOnly);
-    struct stat st
-    {
-    };
-    if( ::stat(pathBytes(absolute).c_str(), &st) == 0 && !S_ISREG(st.st_mode) ) {
-        currentView()->setReadOnly(true);
     }
     if( removeEmpty ) {
         deleteTab(empty);
@@ -693,6 +723,11 @@ void MainWindow::refresh()
         QSignalBlocker block(readOnlyAction_);
         readOnlyAction_->setChecked(view->readOnly());
     }
+    if( editMode_ ) {
+        const QSignalBlocker block(editMode_);
+        editMode_->setChecked(view && !view->readOnly());
+        editMode_->setEnabled(view && !busy_);
+    }
     if( insertAction_ && view ) {
         QSignalBlocker block(insertAction_);
         insertAction_->setChecked(view->insertMode());
@@ -732,23 +767,44 @@ void MainWindow::updateDetails()
     }
 }
 
-void MainWindow::saveView(HexView *view, bool saveAs, std::function<void()> after)
+void MainWindow::saveView(HexView *view, bool saveAs, std::function<void()> after, bool confirmed)
 {
     if( !view || busy_ ) {
+        return;
+    }
+    if( !saveAs && !view->document()->path().empty() && !view->document()->dirty() ) {
+        if( after ) {
+            after();
+        }
         return;
     }
     if( view->readOnly() && !saveAs ) {
         throw Error("Document is read-only; use Save As");
     }
     QString path = QString::fromStdString(view->document()->path());
-    if( saveAs || path.isEmpty() ) {
-        path = QFileDialog::getSaveFileName(this, text("Сохранить как", "Save As"), path);
+    const bool choosePath = saveAs || path.isEmpty();
+    if( choosePath ) {
+        path = QFileDialog::getSaveFileName(this, text("Сохранить как", "Save As"), path, {}, nullptr,
+                                            QFileDialog::DontConfirmOverwrite);
         if( path.isEmpty() ) {
             closing_ = false;
             return;
         }
     }
-    checkOutputPath(path, view);
+    path = QFileInfo(path).absoluteFilePath();
+    checkOutputPath(path, view->readOnly() ? nullptr : view);
+    if( (choosePath && QFileInfo::exists(path)) || (!choosePath && !confirmed) ) {
+        const auto answer =
+            QMessageBox::question(this, text("Подтверждение сохранения", "Confirm save"),
+                                  (choosePath ? text("Перезаписать файл?\n", "Overwrite file?\n")
+                                              : text("Сохранить изменения в файл?\n", "Save changes to file?\n")) +
+                                      path,
+                                  QMessageBox::Save | QMessageBox::Cancel, QMessageBox::Cancel);
+        if( answer != QMessageBox::Save ) {
+            closing_ = false;
+            return;
+        }
+    }
     checkpointView(view);
     const auto prepared = view->document()->prepareSave(pathBytes(path));
     startJob(
@@ -818,20 +874,25 @@ bool MainWindow::closeTab(int index)
     }
     if( view->document()->dirty() ) {
         tabs_->setCurrentWidget(view);
-        const auto answer = QMessageBox::question(
-            this, "myHexEditor", text("Сохранить изменения перед закрытием?", "Save changes before closing?"),
-            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+        const auto answer =
+            QMessageBox::question(this, "myHexEditor",
+                                  text("Сохранить изменения перед закрытием?\n", "Save changes before closing?\n") +
+                                      QString::fromStdString(view->document()->path()),
+                                  QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
         if( answer != QMessageBox::Save && answer != QMessageBox::Discard ) {
             closing_ = false;
             return false;
         }
         if( answer == QMessageBox::Save ) {
-            saveView(view, view->readOnly(), [this, view] {
-                deleteTab(view);
-                if( closing_ ) {
-                    close();
-                }
-            });
+            saveView(
+                view, view->readOnly(),
+                [this, view] {
+                    deleteTab(view);
+                    if( closing_ ) {
+                        close();
+                    }
+                },
+                true);
             return false;
         }
     }
@@ -1442,6 +1503,7 @@ void MainWindow::setBusy(bool value)
     progress_->setVisible(value);
     cancel_->setVisible(value);
     tabs_->tabBar()->setEnabled(!value);
+    editMode_->setEnabled(!value && currentView());
     for( auto *item : actions_ ) {
         item->setEnabled(!value);
     }

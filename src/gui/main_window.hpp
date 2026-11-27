@@ -40,12 +40,13 @@ class MainWindow final : public QMainWindow
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
-    void openPath(const QString &path, bool readOnly = false);
+    void openPath(const QString &path);
     void openRecovered(std::unique_ptr<Document> document);
     HexView *currentView() const;
     bool busy() const;
 
 protected:
+    bool eventFilter(QObject *object, QEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
@@ -68,8 +69,9 @@ private:
     void placeAnalysisPanels();
     void addDocument(std::shared_ptr<Document> document);
     void refresh();
+    void switchTab(int direction);
     void updateDetails();
-    void saveView(HexView *view, bool saveAs, std::function<void()> after = {});
+    void saveView(HexView *view, bool saveAs, std::function<void()> after = {}, bool confirmed = false);
     void checkpointView(HexView *view);
     bool closeTab(int index);
     void deleteTab(HexView *view);
@@ -100,7 +102,7 @@ private:
     ResultModel *resultModel_ = nullptr;
     QLineEdit *pattern_ = nullptr, *replacement_ = nullptr;
     QComboBox *searchType_ = nullptr, *encoding_ = nullptr;
-    QCheckBox *ignoreCase_ = nullptr;
+    QCheckBox *ignoreCase_ = nullptr, *editMode_ = nullptr;
     QLabel *status_ = nullptr;
     QProgressBar *progress_ = nullptr;
     QPushButton *cancel_ = nullptr;

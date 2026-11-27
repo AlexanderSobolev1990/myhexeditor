@@ -31,14 +31,14 @@ int main(int argc, char **argv)
     parser.setApplicationDescription("myHexEditor — binary file editor");
     parser.addHelpOption();
     parser.addVersionOption();
-    QCommandLineOption readOnly({"r", "read-only"}, "Open files read-only");
+    QCommandLineOption readOnly({"r", "read-only"}, "Open files read-only (default)");
     parser.addOption(readOnly);
     parser.addPositionalArgument("files", "Files to open", "[files...]");
     parser.process(app);
     try {
         MyHexEditor::Gui::MainWindow window;
         for( const auto &path : parser.positionalArguments() ) {
-            window.openPath(path, parser.isSet(readOnly));
+            window.openPath(path);
         }
         window.show();
         QTimer::singleShot(100, &window, [&window] {

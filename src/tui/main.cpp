@@ -43,6 +43,8 @@ struct Terminal
             use_default_colors();
             init_pair(1, COLOR_GREEN, -1);
             init_pair(2, COLOR_BLACK, COLOR_GREEN);
+            init_pair(3, COLOR_RED, -1);
+            init_pair(4, COLOR_BLACK, COLORS >= 256 ? 250 : COLOR_WHITE);
         }
         std::signal(SIGINT, interrupt);
         std::signal(SIGTERM, interrupt);
@@ -66,10 +68,28 @@ public:
     Offset cursor = 0, top = 0, anchor = 0;
     bool marking = false, text = false, insert = false;
     int pending = -1;
+    int requestedColumns = 0;
     std::string message;
     Search search;
     std::vector<Offset> differences;
     std::size_t differenceIndex = 0;
+
+    Offset columnsPerRow() const
+    {
+        const int available = COLS >= 148 ? 32 : COLS >= 84 ? 16 : 8;
+        return static_cast<Offset>(std::min(requestedColumns ? requestedColumns : 16, available));
+    }
+
+    void keyTable(int y, const std::vector<std::string> &cells)
+    {
+        const int width = (COLS - 1) / static_cast<int>(cells.size());
+        for( std::size_t i = 0; i < cells.size(); ++i ) {
+            const int x = static_cast<int>(i) * width;
+            mvaddch(y, x, '|');
+            mvaddnstr(y, x + 1, cells[i].c_str(), width - 1);
+        }
+        mvaddch(y, width * static_cast<int>(cells.size()), '|');
+    }
 
     std::pair<Offset, Offset> range()
     {
@@ -242,7 +262,7 @@ public:
             refresh();
             return;
         }
-        const Offset columns = COLS >= 88 ? 16 : 8, rows = static_cast<Offset>(LINES - 5);
+        const Offset columns = columnsPerRow(), rows = static_cast<Offset>(LINES - 7);
         cursor = std::min(cursor, doc().size());
         if( cursor < top || cursor - top >= rows * columns ) {
             top = cursor / columns * columns;
@@ -253,9 +273,24 @@ public:
                            (doc().path().empty() ? "Untitled" : doc().path()) + (doc().dirty() ? " *" : "");
         mvaddnstr(0, 0, title.c_str(), COLS - 1);
         attroff(COLOR_PAIR(1) | A_BOLD);
-        mvprintw(1, 0, "%s %s %s | address 0x%llX | size %llu | tab %zu/%zu", readOnly ? "RO" : "RW",
-                 insert ? "INS" : "OVR", text ? "TEXT" : "HEX", static_cast<unsigned long long>(cursor),
-                 static_cast<unsigned long long>(doc().size()), current + 1, documents.size());
+        if( !readOnly ) {
+            attron(COLOR_PAIR(3) | A_BOLD);
+        }
+        mvaddstr(1, 0, readOnly ? "RO" : "RW");
+        attroff(COLOR_PAIR(3) | A_BOLD);
+        std::ostringstream status;
+        status << ' ' << (insert ? "INS" : "OVR") << ' ' << (text ? "TEXT" : "HEX") << " | address 0x" << std::hex
+               << std::uppercase << cursor << std::dec << " | size " << doc().size() << " | tab " << current + 1 << '/'
+               << documents.size() << " | " << columns << "B/row";
+        mvaddnstr(1, 2, status.str().c_str(), COLS - 3);
+        attron(COLOR_PAIR(1));
+        mvaddstr(2, 0, "Offset");
+        for( Offset column = 0; column < columns; ++column ) {
+            mvprintw(2, 18 + static_cast<int>(column) * 3, "%02X", static_cast<unsigned>(column));
+        }
+        mvaddstr(2, 19 + static_cast<int>(columns) * 3, "ASCII");
+        attroff(COLOR_PAIR(1));
+        mvhline(3, 0, ACS_HLINE, COLS - 1);
         const auto state = doc().snapshot();
         for( Offset row = 0; row < rows; ++row ) {
             const auto at = top + row * columns;
@@ -263,12 +298,12 @@ public:
                 break;
             }
             const auto bytes = state.read(at, static_cast<std::size_t>(std::min(columns, doc().size() - at)));
-            const int y = static_cast<int>(row) + 2;
+            const int y = static_cast<int>(row) + 4;
             mvprintw(y, 0, "%016llX ", static_cast<unsigned long long>(at));
             for( Offset column = 0; column < columns; ++column ) {
                 const auto pos = at + column;
                 if( pos == cursor ) {
-                    attron(A_REVERSE | A_BOLD);
+                    attron(has_colors() ? COLOR_PAIR(4) : A_REVERSE);
                 } else if( marking && pos >= std::min(anchor, cursor) && pos < std::max(anchor, cursor) ) {
                     attron(COLOR_PAIR(2));
                 }
@@ -280,18 +315,20 @@ public:
                 } else if( pos == cursor ) {
                     mvaddstr(y, x, "__");
                 }
-                attroff(A_REVERSE | A_BOLD | COLOR_PAIR(2));
+                attrset(A_NORMAL);
             }
         }
-        mvaddnstr(LINES - 3, 0, pending >= 0 ? "Type second hex digit; Esc cancels" : message.c_str(), COLS - 1);
-        mvaddnstr(LINES - 2, 0, "F1 Help F2 Save F3 Find F4 RO/RW F5 Go F6 Mark F9 Undo F10 Quit", COLS - 1);
-        mvaddnstr(LINES - 1, 0, "Tab HEX/Text | Ins Insert/Overwrite | Ctrl+Y Redo | Ctrl+O Open", COLS - 1);
+        const auto hint =
+            message.empty() ? "Ctrl+B: bytes/row | Tab: HEX/Text | Ins: insert/overwrite" : message.c_str();
+        mvaddnstr(LINES - 3, 0, pending >= 0 ? "Type second hex digit; Esc cancels" : hint, COLS - 1);
+        keyTable(LINES - 2, {"F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"});
+        keyTable(LINES - 1, {"F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"});
         refresh();
     }
     bool key(int key)
     {
-        const auto columns = static_cast<Offset>(COLS >= 88 ? 16 : 8);
-        const auto pageSize = columns * static_cast<Offset>(std::max(1, LINES - 5));
+        const auto columns = columnsPerRow();
+        const auto pageSize = columns * static_cast<Offset>(std::max(1, LINES - 7));
         if( key == ERR ) {
             return true;
         }
@@ -346,6 +383,20 @@ public:
             save();
         } else if( key == KEY_F(4) ) {
             readOnly = !readOnly;
+            pending = -1;
+        } else if( key == 2 ) {
+            const auto value = prompt("Bytes per row (auto/8/16/32): ");
+            if( value.empty() ) {
+                return true;
+            }
+            if( value != "auto" && value != "8" && value != "16" && value != "32" ) {
+                throw Error("Choose auto, 8, 16 or 32 bytes per row");
+            }
+            requestedColumns = value == "auto" ? 0 : std::stoi(value);
+            pending = -1;
+            message = requestedColumns && columnsPerRow() < static_cast<Offset>(requestedColumns)
+                          ? "Window too narrow; fewer bytes shown until resized"
+                          : "Row width updated";
         } else if( key == KEY_F(5) ) {
             const auto at = parseOffset(prompt("Address (decimal or 0xHEX): "));
             checkRange(at, 0, doc().size());
@@ -443,7 +494,8 @@ public:
             page("myHexEditor TUI " MYHEXEDITOR_VERSION
                  "\n\nArrows / PgUp / PgDn / Home / End: navigate\nF5: address; Ctrl+L: select range; F6: mark\nHEX "
                  "digit pairs edit one byte; Tab switches to ASCII text\nIns: insert/overwrite; F4: "
-                 "read-only\nF2/Ctrl+S: save; F9/Ctrl+Z: undo; Ctrl+Y: redo\nF7: fill; Delete/F8: delete "
+                 "read-only (RW is red)\nCtrl+B: bytes per row (auto/8/16/32); narrow windows use fewer\n"
+                 "F2/Ctrl+S: save; F9/Ctrl+Z: undo; Ctrl+Y: redo\nF7: fill; Delete/F8: delete "
                  "selection\nF3: find HEX; Ctrl+N: next; Shift+F3: previous\nCtrl+O: open; F11/F12: switch "
                  "documents\nCtrl+E: export selection; Ctrl+P: interpreter\nCtrl+D: x86-64 disassembly; Ctrl+K: "
                  "checksum\nCtrl+G: compare; ]: next difference\nEsc cancels prompts and long operations\nF10/Ctrl+Q: "
