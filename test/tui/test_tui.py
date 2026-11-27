@@ -33,6 +33,9 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
     long_path.write_bytes(b"LONG")
     empty = Path(directory) / "empty.bin"
     empty.write_bytes(b"")
+    large = Path(directory) / "large.bin"
+    with large.open("wb") as file:
+        file.truncate(2 * 1024**3)
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
     env = dict(os.environ, TERM="xterm-256color", XDG_STATE_HOME=directory)
@@ -82,7 +85,15 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         width = 19 + byte_columns * 4
         wait_screen(lambda: screen.line(screen.rows - 1)[width - 1] == "|")
         assert screen.line(1).startswith(("RO ", "RW "))
-        for row in (3, screen.rows - 6, screen.rows - 3):
+        if screen.columns >= 100:
+            assert f"{byte_columns} bytes/row" in screen.line(1)
+        hints = ["Ctrl+A HEX/DEC | Ctrl+B row width | Tab HEX/Text", "Search: F3 HEX / Ctrl+F ASCII"]
+        if byte_columns != 8:
+            hints = ["  ".join(hints)]
+        hint_row = screen.rows - 4 - len(hints)
+        for row, expected in enumerate(hints, hint_row):
+            assert screen.line(row).rstrip() == expected, (row, screen.line(row))
+        for row in (3, hint_row - 1, screen.rows - 3):
             assert screen.line(row)[:width] == "─" * width, (row, screen.line(row))
             assert not screen.line(row)[width:].strip()
         first, second = screen.line(screen.rows - 2), screen.line(screen.rows - 1)
@@ -119,7 +130,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         wait_for(b"F10 Quit")
         check_layout(16)
         assert "file 1/2 (Ctrl+F11/12)" in screen.line(1)
-        assert screen.line(screen.rows - 4).startswith("Search:")
+        assert not screen.line(screen.rows - 4).strip()
         assert screen.line(4)[82] == "."  # The final menu border is directly below the final ASCII byte.
         assert b"00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F" in plain_output()
         for label in (b"|F1 Help", b"|F2 Save", b"|F4 RO/RW", b"|F7 Fill", b"|F8 Delete", b"|F10 Quit"):
@@ -134,18 +145,21 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         wait_screen(lambda: "address HEX 0x0 |" in screen.line(1))
         os.write(master, b"\x06")
         wait_screen(lambda: "Find ASCII" in screen.line(screen.rows - 4))
-        status_before = screen.line(screen.rows - 5).rstrip()
         check_layout(16)
         os.write(master, b"0123456789" * 30 + b"END")
         wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("END") and screen.y == screen.rows - 4)
         assert screen.y == screen.rows - 4 and screen.x < 83
-        assert screen.line(screen.rows - 5).rstrip() == status_before
         check_layout(16)
         resize(58)
         wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("END") and screen.y == screen.rows - 4)
         assert screen.y == screen.rows - 4 and screen.x < 51
-        assert screen.line(screen.rows - 5).rstrip() == status_before
         check_layout(8)
+        resize(58, rows=12)
+        check_layout(8)
+        screen.resize(11, 58)
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 11, 58, 0, 0))
+        process.send_signal(signal.SIGWINCH)
+        wait_screen(lambda: "58 columns and 12 rows" in screen.line(0))
         resize(100, rows=11)
         check_layout(16)
         screen.resize(10, 100)
@@ -156,10 +170,12 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("END"))
         check_layout(16)
         os.write(master, b"\x1b")
-        wait_screen(lambda: screen.line(screen.rows - 5).startswith("Cancelled"))
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith("Cancelled"))
+        check_layout(16)
         output.clear()
         os.write(master, b"FF\x13")  # RO blocks both editing and saving.
         wait_for(b"Read-only mode; F4 enables editing")
+        check_layout(16)
         assert path.read_bytes() == initial
         output.clear()
         os.write(master, b"\x1bOS")  # F4 explicitly enables editing for the first document.
@@ -230,30 +246,40 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         time.sleep(.1)
         find(b"41 42", ascii=False)
         check_address(90)
-        assert screen.line(screen.rows - 5).startswith("Match found")
-        assert screen.line(screen.rows - 4).startswith("HEX: 41 42")
-        find(b"GG", ascii=False)  # Invalid input preserves the accepted pattern and its caption.
+        assert screen.line(screen.rows - 4).startswith("Match found")
+        check_layout(16)
+        find(b"GG", ascii=False)  # Invalid input preserves the accepted search pattern.
         check_address(90)
-        assert "HEX: 41 42" in screen.line(screen.rows - 4)
+        assert screen.line(screen.rows - 4).startswith("Invalid hexadecimal search pattern")
+        check_layout(16)
         os.write(master, b"\x0e")
         time.sleep(.1)
         check_address(90)
-        assert screen.line(screen.rows - 5).startswith("Match found")
+        assert screen.line(screen.rows - 4).startswith("Match found")
         find(b"ab")  # ASCII search is case-sensitive; only uppercase AB exists.
         check_address(90)
-        assert screen.line(screen.rows - 5).startswith("No match")
-        assert screen.line(screen.rows - 4).startswith("ASCII: ab")
+        assert screen.line(screen.rows - 4).startswith("No match")
+        check_layout(16)
         os.write(master, b"\x06")
         wait_screen(lambda: "Find ASCII" in screen.line(screen.rows - 4))
-        assert screen.line(screen.rows - 5).startswith("No match")
-        os.write(master, b"cancelled query")
-        wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("cancelled query"))
-        assert screen.line(screen.rows - 5).startswith("No match")
+        check_layout(16)
+        os.write(master, b"4142")  # Cancelling an existing alternative must retain the missing 'ab' pattern.
+        wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("4142"))
+        check_layout(16)
         os.write(master, b"\x1b")
-        wait_screen(lambda: screen.line(screen.rows - 5).startswith("Cancelled"))
-        assert screen.line(screen.rows - 4).startswith("ASCII: ab")
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith("Cancelled"))
+        check_layout(16)
+        os.write(master, b"\x0e")
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith("No match"))
         choose_columns(b"8")
+        check_layout(8)  # Explicit 8-byte rows wrap hints even in a wide terminal.
+        os.write(master, b"\x1b[6~")  # Narrow rows leave 13 data rows on a 24-row screen.
+        wait_screen(lambda: "address HEX 0xC2 |" in screen.line(1))  # 90 + 13 * 8.
+        check_layout(8)
+        os.write(master, b"\x1b[5~")
+        wait_screen(lambda: "address HEX 0x5A |" in screen.line(1))
         edit_row(b"41")
+        check_layout(8)
         choose_columns(b"32", b"Window too narrow")
         resize(160)
         check_layout(32)
@@ -272,9 +298,10 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         output.clear()
         os.write(master, b"\x13")  # Ctrl+S
         wait_for(b"Saved")
+        check_layout(16)
         os.write(master, b"\x0f")
         wait_screen(lambda: "Open file:" in screen.line(screen.rows - 4))
-        assert screen.line(screen.rows - 5).startswith("Saved")
+        check_layout(16)
         os.write(master, str(long_path).encode())
         wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("long.bin"))
         check_layout(16)
@@ -286,12 +313,30 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         os.write(master, str(empty).encode() + b"\r")
         wait_screen(lambda: "size 0 |" in screen.line(1))
         check_layout(16)
+        os.write(master, b"\x0f")
+        wait_screen(lambda: "Open file:" in screen.line(screen.rows - 4))
+        os.write(master, str(large).encode() + b"\r")
+        wait_screen(lambda: "size 2147483648 |" in screen.line(1))
+        os.write(master, b"\x06")
+        wait_screen(lambda: "Find ASCII" in screen.line(screen.rows - 4))
+        os.write(master, b"NOT_FOUND\r")
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith("Working:"))
+        check_layout(16)
+        resize(58)  # Long-running search must preserve and wrap the hints while reporting progress.
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith("Working:"))
+        check_layout(8)
+        os.write(master, b"\x1b")
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith("Cancelled"))
+        check_layout(8)
+        resize(100)
+        check_layout(16)
         os.write(master, b"\x11")  # Ctrl+Q
         assert process.wait(timeout=8) == 0
         expected = bytearray(initial)
         expected[8], expected[16], expected[32] = ord("A"), ord("D"), ord("C")
         assert path.read_bytes() == expected
         assert second.read_bytes() == b"abc" and third.read_bytes() == b"xyz"
+        assert large.stat().st_size == 2 * 1024**3
     finally:
         if process.poll() is None:
             process.kill()

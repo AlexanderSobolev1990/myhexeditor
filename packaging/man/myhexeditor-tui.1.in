@@ -7,7 +7,8 @@ myhexeditor-tui \- interactive terminal binary editor without Qt
 .RI [ files ...]
 .SH DESCRIPTION
 Edit binary files in an interactive terminal, including SSH sessions.
-F1 displays keyboard help. The terminal must have at least 58 columns and 11 rows.
+F1 displays keyboard help. The terminal must have at least 58 columns.
+16-byte and 32-byte rows require 11 terminal rows; 8-byte rows require 12.
 Files open read-only, including files opened with Ctrl+O and recovered sessions.
 F4 enables editing for the current document. Each document keeps its own mode.
 The -r option is retained for compatibility; read-only mode is now the default.
@@ -31,10 +32,14 @@ Narrower windows temporarily reduce the displayed row width; decimal address
 width is also taken into account. All three horizontal separators and the final
 F1-F10 menu borders align with the last ASCII column (51, 83 or 147 columns for
 8, 16 or 32 bytes with the normal address width). Document status stays at the top.
-Messages and progress have a separate status row between the lower separators.
-The row below it displays the last accepted search query or an active input prompt.
-Status remains visible during input; cancelling a new query retains the previous one.
-Long input scrolls within its row; menus remain visible, including after resizing.
+The row width is labelled explicitly: 8 bytes/row, 16 bytes/row or 32 bytes/row.
+General shortcuts and Search: F3 HEX / Ctrl+F ASCII remain visible between the
+lower separators. They share one row when they fit the table width; otherwise
+they occupy two rows, including with 8-byte rows in a wide terminal.
+One working row below the shortcuts displays input, search results, messages,
+errors or progress. Long input scrolls within this row. Shortcuts and menus remain
+visible during input and operations; resizing adjusts the data area accordingly.
+Cancelling or rejecting a new search query preserves the previous search pattern.
 RW (read/write mode) is red on color terminals. The byte cursor uses dark
 digits on a light gray background. Terminal settings control the monospace font.
 .SH RECOVERY

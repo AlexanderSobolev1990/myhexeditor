@@ -18,6 +18,9 @@ namespace
 {
 constexpr int NextDocumentKey = KEY_F(35);     // Ctrl+F11
 constexpr int PreviousDocumentKey = KEY_F(36); // Ctrl+F12
+const std::string GeneralShortcuts = "Ctrl+A HEX/DEC | Ctrl+B row width | Tab HEX/Text";
+const std::string SearchShortcuts = "Search: F3 HEX / Ctrl+F ASCII";
+const std::string AllShortcuts = GeneralShortcuts + "  " + SearchShortcuts;
 
 volatile std::sig_atomic_t interrupted = 0;
 void interrupt(int)
@@ -98,7 +101,7 @@ public:
     bool marking = false, text = false, insert = false, decimalAddresses = false;
     int pending = -1;
     int requestedColumns = 0;
-    std::string message, searchCaption;
+    std::string message;
     Search search;
     std::vector<Offset> differences;
     std::size_t differenceIndex = 0;
@@ -116,13 +119,19 @@ public:
 
     struct ViewLayout
     {
-        int width, rows, statusRow, inputRow;
+        int width, rows, hintRow, hintRows, statusRow;
         bool valid;
     };
     ViewLayout layout() const
     {
-        return {std::max(0, std::min(COLS - 1, addressWidth() + static_cast<int>(columnsPerRow()) * 4 + 3)),
-                std::max(1, LINES - 10), std::max(0, LINES - 5), std::max(0, LINES - 4), COLS >= 58 && LINES >= 11};
+        const int width = std::max(0, std::min(COLS - 1, addressWidth() + static_cast<int>(columnsPerRow()) * 4 + 3));
+        const int hintRows = width >= static_cast<int>(AllShortcuts.size()) ? 1 : 2;
+        return {width,
+                std::max(1, LINES - 9 - hintRows),
+                std::max(0, LINES - 4 - hintRows),
+                hintRows,
+                std::max(0, LINES - 4),
+                COLS >= 58 && LINES >= 10 + hintRows};
     }
 
     void writeLine(int row, const std::string &value)
@@ -168,7 +177,7 @@ public:
                 while( begin < content.size() && (static_cast<unsigned char>(content[begin]) & 0xc0) == 0x80 ) {
                     ++begin;
                 }
-                writeLine(view.inputRow, content.substr(begin));
+                writeLine(view.statusRow, content.substr(begin));
                 curs_set(1);
             } else {
                 curs_set(0);
@@ -297,7 +306,6 @@ public:
     {
         if( ask ) {
             Search next;
-            std::string caption;
             if( ascii ) {
                 const auto value = prompt("Find ASCII (literal text): ");
                 for( char byte : value ) {
@@ -306,17 +314,13 @@ public:
                     }
                 }
                 next.bytes.assign(value.begin(), value.end());
-                caption = "ASCII: " + value;
             } else {
-                const auto value = prompt("Find HEX (?? wildcard): ");
-                next = parseSearchHex(value);
-                caption = "HEX: " + value;
+                next = parseSearchHex(prompt("Find HEX (?? wildcard): "));
             }
             if( next.bytes.empty() ) {
                 throw Error("Search pattern must not be empty");
             }
             search = std::move(next);
-            searchCaption = std::move(caption);
         }
         if( search.bytes.empty() ) {
             throw Error("Set a search pattern with F3 (HEX) or Ctrl+F (ASCII)");
@@ -355,7 +359,9 @@ public:
         erase();
         const auto view = layout();
         if( !view.valid ) {
-            addnstr("Resize terminal to at least 58 columns and 11 rows", std::max(0, COLS - 1));
+            const auto warning =
+                "Resize terminal to at least 58 columns and " + std::to_string(10 + view.hintRows) + " rows";
+            addnstr(warning.c_str(), std::max(0, COLS - 1));
             return;
         }
         const Offset columns = columnsPerRow(), rows = static_cast<Offset>(view.rows);
@@ -383,7 +389,7 @@ public:
             status << std::hex << std::uppercase << cursor << std::dec;
         }
         status << " | size " << doc().size() << " | file " << current + 1 << '/' << documents.size()
-               << " (Ctrl+F11/12) | " << columns << "B/row";
+               << " (Ctrl+F11/12) | " << columns << " bytes/row";
         mvaddnstr(1, 2, status.str().c_str(), COLS - 3);
         attron(COLOR_PAIR(1));
         mvaddstr(2, 0, decimalAddresses ? "Offset (DEC)" : "Offset (HEX)");
@@ -423,13 +429,15 @@ public:
                 attrset(A_NORMAL);
             }
         }
-        const auto hint = message.empty() ? "Ctrl+A HEX/DEC | Ctrl+B row width | Tab HEX/Text" : message.c_str();
-        mvhline(view.statusRow - 1, 0, ACS_HLINE, view.width);
-        writeLine(view.statusRow, pending >= 0 ? "Type second hex digit; Esc cancels" : hint);
-        writeLine(view.inputRow, searchCaption.empty() ? "Search: F3 HEX | Ctrl+F ASCII" : searchCaption);
-        mvhline(view.inputRow + 1, 0, ACS_HLINE, view.width);
-        keyTable(view.inputRow + 2, {"F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"}, view.width);
-        keyTable(view.inputRow + 3, {"F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"}, view.width);
+        mvhline(view.hintRow - 1, 0, ACS_HLINE, view.width);
+        writeLine(view.hintRow, view.hintRows == 1 ? AllShortcuts : GeneralShortcuts);
+        if( view.hintRows == 2 ) {
+            writeLine(view.hintRow + 1, SearchShortcuts);
+        }
+        writeLine(view.statusRow, pending >= 0 ? "Type second hex digit; Esc cancels" : message);
+        mvhline(view.statusRow + 1, 0, ACS_HLINE, view.width);
+        keyTable(view.statusRow + 2, {"F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"}, view.width);
+        keyTable(view.statusRow + 3, {"F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"}, view.width);
     }
     bool key(int key)
     {
