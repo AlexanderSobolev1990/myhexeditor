@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
     def check_layout(byte_columns, panel=False):
         table_x = 42 if panel else 0
         width = table_x + 19 + byte_columns * 4
-        hints = ["Ctrl+A HEX/DEC | Ctrl+B row width | Tab HEX/Text", "Search: F3 HEX / Ctrl+F ASCII"]
+        hints = ["Ctrl+A HEX/DEC | Ctrl+B width | Tab HEX/TXT", "Ctrl+S Interpr | Search: F3 HEX / Ctrl+F ASCII"]
         if width >= len("  ".join(hints)):
             hints = ["  ".join(hints)]
         hint_row = screen.rows - 4 - len(hints)
@@ -261,8 +261,8 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         unmark()
         select_range(0, 0)
         go_to(0, 512, 16)
-        os.write(master, b"\x1b[6~")  # PgDn follows the 14 data rows, excluding all footer rows.
-        wait_screen(lambda: "address HEX 0xE0 |" in screen.line(1))
+        os.write(master, b"\x1b[6~")  # PgDn follows the 13 data rows, excluding all footer rows.
+        wait_screen(lambda: "address HEX 0xD0 |" in screen.line(1))
         check_layout(16)
         os.write(master, b"\x1b[5~")
         wait_screen(lambda: "address HEX 0x0 |" in screen.line(1))
@@ -283,10 +283,10 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 11, 58, 0, 0))
         process.send_signal(signal.SIGWINCH)
         wait_screen(lambda: "58 columns and 12 rows" in screen.line(0))
-        resize(100, rows=11)
+        resize(100, rows=12)
         check_layout(16)
-        screen.resize(10, 100)
-        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 10, 100, 0, 0))
+        screen.resize(11, 100)
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 11, 100, 0, 0))
         process.send_signal(signal.SIGWINCH)
         wait_screen(lambda: "Resize terminal" in screen.line(0))
         resize(100)
@@ -505,7 +505,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         resize(58)
         check_layout(8)
         assert "Interpreter" not in screen.line(2)
-        resize(100, rows=11)
+        resize(100, rows=12)
         check_layout(16)
         resize(100)
         check_layout(8, panel=True)  # The requested panel returns after widening or increasing height.

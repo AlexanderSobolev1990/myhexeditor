@@ -21,9 +21,9 @@ constexpr int PreviousDocumentKey = KEY_F(36); // Ctrl+F12
 constexpr int InterpreterWidth = 40;
 constexpr int InterpreterGap = 2;
 constexpr int InterpreterMinimumRows = 24;
-const std::string GeneralShortcuts = "Ctrl+A HEX/DEC | Ctrl+B row width | Tab HEX/Text";
-const std::string SearchShortcuts = "Search: F3 HEX / Ctrl+F ASCII";
-const std::string AllShortcuts = GeneralShortcuts + "  " + SearchShortcuts;
+const std::string GeneralShortcuts = "Ctrl+A HEX/DEC | Ctrl+B width | Tab HEX/TXT";
+const std::string AnalysisShortcuts = "Ctrl+S Interpr | Search: F3 HEX / Ctrl+F ASCII";
+const std::string AllShortcuts = GeneralShortcuts + "  " + AnalysisShortcuts;
 
 volatile std::sig_atomic_t interrupted = 0;
 void interrupt(int)
@@ -534,7 +534,7 @@ public:
         mvhline(view.hintRow - 1, 0, ACS_HLINE, view.width);
         writeLine(view.hintRow, view.hintRows == 1 ? AllShortcuts : GeneralShortcuts);
         if( view.hintRows == 2 ) {
-            writeLine(view.hintRow + 1, SearchShortcuts);
+            writeLine(view.hintRow + 1, AnalysisShortcuts);
         }
         writeStatus(pending >= 0 ? "Type second hex digit; Esc cancels"
                     : interpreter && !view.tableX && message.empty()
