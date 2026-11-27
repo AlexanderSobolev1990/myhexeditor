@@ -117,6 +117,17 @@ public:
         return static_cast<Offset>(std::min(requestedColumns ? requestedColumns : 16, available));
     }
 
+    unsigned cursorPercent() const
+    {
+        if( !doc().size() ) {
+            return 0;
+        }
+        if( cursor >= doc().size() ) {
+            return 100;
+        }
+        return std::min(99U, static_cast<unsigned>(static_cast<long double>(cursor) * 100 / doc().size()));
+    }
+
     struct ViewLayout
     {
         int width, rows, hintRow, hintRows, statusRow;
@@ -142,6 +153,11 @@ public:
             clrtoeol();
             addnstr(value.c_str(), view.width);
         }
+    }
+
+    void writeStatus(const std::string &value)
+    {
+        writeLine(layout().statusRow, value);
     }
 
     void keyTable(int y, const std::vector<std::string> &cells, int width)
@@ -177,7 +193,7 @@ public:
                 while( begin < content.size() && (static_cast<unsigned char>(content[begin]) & 0xc0) == 0x80 ) {
                     ++begin;
                 }
-                writeLine(view.statusRow, content.substr(begin));
+                writeStatus(content.substr(begin));
                 curs_set(1);
             } else {
                 curs_set(0);
@@ -224,11 +240,10 @@ public:
             if( key == KEY_RESIZE ) {
                 draw();
             }
-            writeLine(
-                layout().statusRow,
+            writeStatus(
                 "Working: " +
-                    std::to_string(total ? static_cast<unsigned>(static_cast<long double>(done) * 100 / total) : 100U) +
-                    "%  Esc cancels");
+                std::to_string(total ? static_cast<unsigned>(static_cast<long double>(done) * 100 / total) : 100U) +
+                "%  Esc cancels");
             refresh();
         };
         return result;
@@ -389,8 +404,16 @@ public:
             status << std::hex << std::uppercase << cursor << std::dec;
         }
         status << " | size " << doc().size() << " | file " << current + 1 << '/' << documents.size()
-               << " (Ctrl+F11/12) | " << columns << " bytes/row";
-        mvaddnstr(1, 2, status.str().c_str(), COLS - 3);
+               << " (Ctrl+F11/12)";
+        const auto suffix = " | " + std::to_string(columns) + " bytes/row | " + std::to_string(cursorPercent()) + '%';
+        auto statusText = status.str();
+        const auto metadataWidth = static_cast<std::size_t>(COLS - 3) - suffix.size();
+        if( statusText.size() > metadataWidth ) {
+            statusText.resize(metadataWidth - 3);
+            statusText += "...";
+        }
+        statusText += suffix;
+        mvaddnstr(1, 2, statusText.c_str(), COLS - 3);
         attron(COLOR_PAIR(1));
         mvaddstr(2, 0, decimalAddresses ? "Offset (DEC)" : "Offset (HEX)");
         const int hexStart = addressWidth() + 2;
@@ -434,7 +457,7 @@ public:
         if( view.hintRows == 2 ) {
             writeLine(view.hintRow + 1, SearchShortcuts);
         }
-        writeLine(view.statusRow, pending >= 0 ? "Type second hex digit; Esc cancels" : message);
+        writeStatus(pending >= 0 ? "Type second hex digit; Esc cancels" : message);
         mvhline(view.statusRow + 1, 0, ACS_HLINE, view.width);
         keyTable(view.statusRow + 2, {"F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"}, view.width);
         keyTable(view.statusRow + 3, {"F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"}, view.width);

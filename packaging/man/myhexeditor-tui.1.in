@@ -33,12 +33,19 @@ width is also taken into account. All three horizontal separators and the final
 F1-F10 menu borders align with the last ASCII column (51, 83 or 147 columns for
 8, 16 or 32 bytes with the normal address width). Document status stays at the top.
 The row width is labelled explicitly: 8 bytes/row, 16 bytes/row or 32 bytes/row.
+The cursor position follows it, for example 16 bytes/row | 50%.
+The percentage is the cursor offset divided by the file size, rounded down:
+0% at the start, 100% at EOF and 0% for an empty file.
+Row width and percentage remain visible in narrow terminals; preceding status
+fields are shortened with ... when necessary.
 General shortcuts and Search: F3 HEX / Ctrl+F ASCII remain visible between the
 lower separators. They share one row when they fit the table width; otherwise
 they occupy two rows, including with 8-byte rows in a wide terminal.
 One working row below the shortcuts displays input, search results, messages,
 errors or progress. Long input scrolls within this row. Shortcuts and menus remain
 visible during input and operations; resizing adjusts the data area accordingly.
+Row width updated is displayed in the working row below the fixed shortcuts,
+including in 32-byte mode.
 Cancelling or rejecting a new search query preserves the previous search pattern.
 RW (read/write mode) is red on color terminals. The byte cursor uses dark
 digits on a light gray background. Terminal settings control the monospace font.

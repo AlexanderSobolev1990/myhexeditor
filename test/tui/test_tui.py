@@ -36,6 +36,9 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
     large = Path(directory) / "large.bin"
     with large.open("wb") as file:
         file.truncate(2 * 1024**3)
+    huge = Path(directory) / "huge.bin"
+    with huge.open("wb") as file:
+        file.truncate(1024**4)
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
     env = dict(os.environ, TERM="xterm-256color", XDG_STATE_HOME=directory)
@@ -71,7 +74,9 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         os.write(master, b"\x02")  # Ctrl+B
         wait_for(b"Bytes per row")
         os.write(master, value + b"\r")
-        wait_for(result)
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith(result.decode()))
+        columns = int(re.search(r"(\d+) bytes/row", screen.line(1))[1])
+        check_layout(columns)  # Check the immediate frame, without a resize or another command.
 
     def resize(columns, rows=24):
         output.clear()
@@ -83,14 +88,16 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
 
     def check_layout(byte_columns):
         width = 19 + byte_columns * 4
-        wait_screen(lambda: screen.line(screen.rows - 1)[width - 1] == "|")
-        assert screen.line(1).startswith(("RO ", "RW "))
-        if screen.columns >= 100:
-            assert f"{byte_columns} bytes/row" in screen.line(1)
         hints = ["Ctrl+A HEX/DEC | Ctrl+B row width | Tab HEX/Text", "Search: F3 HEX / Ctrl+F ASCII"]
         if byte_columns != 8:
             hints = ["  ".join(hints)]
         hint_row = screen.rows - 4 - len(hints)
+        wait_screen(lambda: screen.line(screen.rows - 1)[width - 1] == "|"
+                    and all(screen.line(row).rstrip() == expected for row, expected in enumerate(hints, hint_row)))
+        assert screen.line(1).startswith(("RO ", "RW "))
+        assert f"{byte_columns} bytes/row" in screen.line(1)
+        position = re.search(r" bytes/row \| (\d+)%$", screen.line(1).rstrip())
+        assert position and 0 <= int(position[1]) <= 100, screen.line(1)
         for row, expected in enumerate(hints, hint_row):
             assert screen.line(row).rstrip() == expected, (row, screen.line(row))
         for row in (3, hint_row - 1, screen.rows - 3):
@@ -114,6 +121,19 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         resize(101 if current_columns == 100 else 100)
         expected = f"address DEC {value}" if decimal else f"address HEX 0x{value:X}"
         assert expected.encode() in plain_output(), (expected, plain_output())
+        size = int(re.search(r"\| size (\d+)", screen.line(1))[1])
+        check_position(value * 100 // size if size else 0)
+
+    def check_position(percent):
+        wait_screen(lambda: screen.line(1).rstrip().endswith(f"bytes/row | {percent}%"))
+
+    def go_to(value, size, columns):
+        os.write(master, b"\x1b[15~")
+        wait_screen(lambda: "Address (decimal or 0xHEX):" in screen.line(screen.rows - 4))
+        os.write(master, f"0x{value:X}\r".encode())
+        wait_screen(lambda: f"address HEX 0x{value:X} |" in screen.line(1))
+        check_position(value * 100 // size if size else 0)
+        check_layout(columns)
 
     def find(value, ascii=True):
         output.clear()
@@ -130,6 +150,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         wait_for(b"F10 Quit")
         check_layout(16)
         assert "file 1/2 (Ctrl+F11/12)" in screen.line(1)
+        check_position(0)
         assert not screen.line(screen.rows - 4).strip()
         assert screen.line(4)[82] == "."  # The final menu border is directly below the final ASCII byte.
         assert b"00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F" in plain_output()
@@ -281,9 +302,20 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         edit_row(b"41")
         check_layout(8)
         choose_columns(b"32", b"Window too narrow")
-        resize(160)
+        resize(148)  # Minimum terminal width for the complete 32-byte table.
         check_layout(32)
         assert b"1E 1F" in plain_output()
+        for value in (b"16", b"32", b"8", b"32"):
+            choose_columns(value)
+        for address in (0, 128, 256, 384, 511, 512):
+            go_to(address, 512, 32)
+        os.write(master, b"\x1bOD")  # Left from EOF: 100% must become 99%.
+        wait_screen(lambda: "address HEX 0x1FF |" in screen.line(1))
+        check_position(99)
+        os.write(master, b"\x1bOC")
+        wait_screen(lambda: "address HEX 0x200 |" in screen.line(1))
+        check_position(100)
+        check_layout(32)
         edit_row(b"42")
         resize(58)
         check_layout(8)
@@ -313,6 +345,13 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         os.write(master, str(empty).encode() + b"\r")
         wait_screen(lambda: "size 0 |" in screen.line(1))
         check_layout(16)
+        check_position(0)
+        os.write(master, b"\x0f")
+        wait_screen(lambda: "Open file:" in screen.line(screen.rows - 4))
+        os.write(master, str(huge).encode() + b"\r")
+        wait_screen(lambda: "size 1099511627776 |" in screen.line(1))
+        for address in (0, 1024**4 // 2, 1024**4 - 1, 1024**4):
+            go_to(address, 1024**4, 16)
         os.write(master, b"\x0f")
         wait_screen(lambda: "Open file:" in screen.line(screen.rows - 4))
         os.write(master, str(large).encode() + b"\r")
@@ -337,6 +376,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         assert path.read_bytes() == expected
         assert second.read_bytes() == b"abc" and third.read_bytes() == b"xyz"
         assert large.stat().st_size == 2 * 1024**3
+        assert huge.stat().st_size == 1024**4
     finally:
         if process.poll() is None:
             process.kill()
