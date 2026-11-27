@@ -7,13 +7,18 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
+#include <QComboBox>
+#include <QDockWidget>
 #include <QFile>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTabWidget>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -33,6 +38,94 @@ private slots:
         QCoreApplication::setOrganizationName("myHexEditor-tests");
         QCoreApplication::setApplicationName("myHexEditor-tests");
         QSettings().clear();
+    }
+    void init()
+    {
+        QSettings().clear();
+    }
+    void analysisPanelsStartOnTheLeft()
+    {
+        MainWindow window;
+        window.show();
+        auto *search = window.findChild<QDockWidget *>("searchDock");
+        auto *details = window.findChild<QDockWidget *>("detailsDock");
+        QVERIFY(search && details);
+        QCOMPARE(window.dockWidgetArea(search), Qt::LeftDockWidgetArea);
+        QCOMPARE(window.dockWidgetArea(details), Qt::LeftDockWidgetArea);
+        QVERIFY(search->geometry().top() < details->geometry().top());
+        QCOMPARE(window.corner(Qt::BottomLeftCorner), Qt::LeftDockWidgetArea);
+    }
+    void migrateSavedRightHandLayout()
+    {
+        {
+            MainWindow oldWindow;
+            auto *search = oldWindow.findChild<QDockWidget *>("searchDock");
+            auto *details = oldWindow.findChild<QDockWidget *>("detailsDock");
+            oldWindow.addDockWidget(Qt::RightDockWidgetArea, search);
+            oldWindow.addDockWidget(Qt::RightDockWidgetArea, details);
+            QSettings().setValue("layout", oldWindow.saveState());
+        }
+        MainWindow window;
+        auto *search = window.findChild<QDockWidget *>("searchDock");
+        auto *details = window.findChild<QDockWidget *>("detailsDock");
+        QCOMPARE(window.dockWidgetArea(search), Qt::LeftDockWidgetArea);
+        QCOMPARE(window.dockWidgetArea(details), Qt::LeftDockWidgetArea);
+        QVERIFY(window.close());
+        MainWindow reopened;
+        QCOMPARE(reopened.dockWidgetArea(reopened.findChild<QDockWidget *>("searchDock")), Qt::LeftDockWidgetArea);
+        QCOMPARE(reopened.dockWidgetArea(reopened.findChild<QDockWidget *>("detailsDock")), Qt::LeftDockWidgetArea);
+    }
+    void interpreterTableTracksCursorAndEdits()
+    {
+        MainWindow window;
+        window.show();
+        auto *table = window.findChild<QTableWidget *>("dataInterpreter");
+        auto *endian = window.findChild<QComboBox *>("interpreterEndian");
+        auto *positive = window.findChild<QCheckBox *>("interpreterUnsigned");
+        auto *tabs = window.findChild<QTabWidget *>("analysisTabs");
+        auto *assembly = window.findChild<QPlainTextEdit *>("disassembler");
+        QVERIFY(table && endian && positive && tabs && assembly);
+        QCOMPARE(table->rowCount(), 8);
+        QCOMPARE(table->columnCount(), 2);
+        QCOMPARE(table->editTriggers(), QAbstractItemView::EditTriggers(QAbstractItemView::NoEditTriggers));
+        auto *view = window.currentView();
+        view->edit(0, 0, {0x80, 0x00, 0x00, 0x3f, 0x90, 0xc3, 0xff, 0xff});
+        view->setCursor(0);
+        QCOMPARE(table->item(0, 1)->text(), QString("10000000"));
+        QCOMPARE(table->item(2, 1)->text(), QString("-128"));
+        QCOMPARE(table->item(3, 1)->text(), QString("128"));
+        positive->setChecked(true);
+        QCOMPARE(table->item(2, 1)->text(), QString("128"));
+        endian->setCurrentIndex(1);
+        QCOMPARE(table->item(3, 1)->text(), QString("32768"));
+        positive->setChecked(false);
+        QCOMPARE(table->item(3, 1)->text(), QString("-32768"));
+        view->edit(0, 1, {0x41});
+        view->setCursor(0);
+        QCOMPARE(table->item(1, 1)->text(), QString("A"));
+        view->undo();
+        view->setCursor(0);
+        QCOMPARE(table->item(0, 1)->text(), QString("10000000"));
+        view->setCursor(4);
+        QVERIFY(assembly->toPlainText().contains("ret"));
+        tabs->setCurrentIndex(1);
+        QCOMPARE(tabs->currentWidget(), static_cast<QWidget *>(assembly));
+        QVERIFY(assembly->isReadOnly());
+        tabs->setCurrentIndex(0);
+        view->setCursor(7);
+        QCOMPARE(table->item(0, 1)->text(), QString("11111111"));
+        QCOMPARE(table->item(3, 1)->text(), QString::fromUtf8("—"));
+        QCOMPARE(table->item(7, 1)->text(), QString::fromUtf8("—"));
+        view->setCursor(8);
+        for( int row = 0; row < 8; ++row ) {
+            QCOMPARE(table->item(row, 1)->text(), QString::fromUtf8("—"));
+        }
+        view->setCursor(0);
+        table->setCurrentCell(2, 1);
+        table->setFocus();
+        QApplication::clipboard()->clear();
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), QString("-128"));
     }
     void hexInputIsOneUndoStep()
     {

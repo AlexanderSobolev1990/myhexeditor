@@ -49,6 +49,14 @@ void compare(const Snapshot &first, const Snapshot &second, const std::function<
 std::string checksum(const Snapshot &snapshot, const std::string &algorithm, Offset offset, Offset length,
                      const Task &task = {});
 Snapshot xorView(const Snapshot &snapshot, const Bytes &key);
+enum class ValueType { Binary, Ascii, UInt8, Int8, UInt16, Int16, UInt32, Int32, Float32, UInt64, Int64, Float64 };
+struct InterpretedValue
+{
+    ValueType type;
+    std::string value;
+};
+/// \brief Возвращает только значения, для которых достаточно исходных байтов.
+std::vector<InterpretedValue> interpretValues(const Bytes &data, bool bigEndian);
 std::string interpret(const Bytes &data, bool bigEndian);
 std::string disassemble(const Bytes &data, Offset address, unsigned bits);
 std::string dump(const Snapshot &snapshot, Offset offset, std::size_t length);

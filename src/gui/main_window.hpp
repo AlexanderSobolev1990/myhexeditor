@@ -32,6 +32,7 @@ struct Result
     QString text;
 };
 class ResultModel;
+class DataInterpreter;
 
 class MainWindow final : public QMainWindow
 {
@@ -64,6 +65,7 @@ private:
     void safe(const std::function<void()> &operation);
     void buildMenus();
     void buildPanels();
+    void placeAnalysisPanels();
     void addDocument(std::shared_ptr<Document> document);
     void refresh();
     void updateDetails();
@@ -92,11 +94,12 @@ private:
     std::pair<Offset, Offset> selectedOrAll(HexView *view) const;
     void showResults(HexView *view, std::vector<Result> rows);
     QTabWidget *tabs_ = nullptr;
-    QPlainTextEdit *details_ = nullptr;
+    DataInterpreter *interpreter_ = nullptr;
+    QPlainTextEdit *disassembly_ = nullptr;
     QTableView *results_ = nullptr;
     ResultModel *resultModel_ = nullptr;
     QLineEdit *pattern_ = nullptr, *replacement_ = nullptr;
-    QComboBox *searchType_ = nullptr, *endian_ = nullptr, *encoding_ = nullptr;
+    QComboBox *searchType_ = nullptr, *encoding_ = nullptr;
     QCheckBox *ignoreCase_ = nullptr;
     QLabel *status_ = nullptr;
     QProgressBar *progress_ = nullptr;

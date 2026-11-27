@@ -5,6 +5,7 @@
 #include "analysis.hpp"
 
 #include <algorithm>
+#include <bitset>
 #include <boost/property_tree/ptree.hpp>
 #include <boost/property_tree/xml_parser.hpp>
 #include <capstone/capstone.h>
@@ -495,9 +496,21 @@ Snapshot xorView(const Snapshot &snapshot, const Bytes &key)
     return Snapshot(std::make_shared<XorSource>(snapshot, key));
 }
 
-std::string interpret(const Bytes &data, bool bigEndian)
+std::vector<InterpretedValue> interpretValues(const Bytes &data, bool bigEndian)
 {
-    std::ostringstream out;
+    std::vector<InterpretedValue> result;
+    if( !data.empty() ) {
+        const auto byte = data.front();
+        result.push_back({ValueType::Binary, std::bitset<8>(byte).to_string()});
+        static const char *controls[] = {"NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS",  "HT",  "LF",
+                                         "VT",  "FF",  "CR",  "SO",  "SI",  "DLE", "DC1", "DC2", "DC3", "DC4", "NAK",
+                                         "SYN", "ETB", "CAN", "EM",  "SUB", "ESC", "FS",  "GS",  "RS",  "US",  "SP"};
+        const auto ascii = byte <= 32    ? std::string(controls[byte])
+                           : byte < 127  ? std::string(1, static_cast<char>(byte))
+                           : byte == 127 ? std::string("DEL")
+                                         : "0x" + hex(&byte, 1);
+        result.push_back({ValueType::Ascii, ascii});
+    }
     for( std::size_t size = 1; size <= 8; size *= 2 ) {
         if( data.size() < size ) {
             continue;
@@ -515,16 +528,41 @@ std::string interpret(const Bytes &data, bool bigEndian)
                     ? static_cast<std::int64_t>(value) - static_cast<std::int64_t>(std::uint64_t(1) << (size * 8))
                     : static_cast<std::int64_t>(value);
         }
-        out << "uint" << size * 8 << ": " << value << "\nint" << size * 8 << ": " << signedValue << '\n';
+        const auto unsignedType = size == 1   ? ValueType::UInt8
+                                  : size == 2 ? ValueType::UInt16
+                                  : size == 4 ? ValueType::UInt32
+                                              : ValueType::UInt64;
+        const auto signedType = size == 1   ? ValueType::Int8
+                                : size == 2 ? ValueType::Int16
+                                : size == 4 ? ValueType::Int32
+                                            : ValueType::Int64;
+        result.push_back({unsignedType, std::to_string(value)});
+        result.push_back({signedType, std::to_string(signedValue)});
+        std::ostringstream numberText;
         if( size == 4 ) {
             const auto bits = static_cast<std::uint32_t>(value);
             float number;
             std::memcpy(&number, &bits, sizeof(number));
-            out << "float: " << std::setprecision(9) << number << '\n';
+            numberText << std::setprecision(std::numeric_limits<float>::max_digits10) << number;
+            result.push_back({ValueType::Float32, numberText.str()});
         } else if( size == 8 ) {
             double number;
             std::memcpy(&number, &value, sizeof(number));
-            out << "double: " << std::setprecision(17) << number << '\n';
+            numberText << std::setprecision(std::numeric_limits<double>::max_digits10) << number;
+            result.push_back({ValueType::Float64, numberText.str()});
+        }
+    }
+    return result;
+}
+
+std::string interpret(const Bytes &data, bool bigEndian)
+{
+    static const char *names[] = {"binary", "ascii", "uint8", "int8",   "uint16", "int16",
+                                  "uint32", "int32", "float", "uint64", "int64",  "double"};
+    std::ostringstream out;
+    for( const auto &value : interpretValues(data, bigEndian) ) {
+        if( value.type != ValueType::Binary && value.type != ValueType::Ascii ) {
+            out << names[static_cast<std::size_t>(value.type)] << ": " << value.value << '\n';
         }
     }
     return out.str();

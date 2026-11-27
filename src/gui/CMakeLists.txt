@@ -1,5 +1,6 @@
 find_package(Qt5 5.15 REQUIRED COMPONENTS Widgets)
-add_library(myhexeditor_gui STATIC hex_view.cpp hex_view.hpp main_window.cpp main_window.hpp)
+add_library(myhexeditor_gui STATIC hex_view.cpp hex_view.hpp main_window.cpp main_window.hpp
+    data_interpreter.cpp data_interpreter.hpp)
 set_target_properties(myhexeditor_gui PROPERTIES AUTOMOC ON)
 target_link_libraries(myhexeditor_gui PUBLIC myhexeditor_core Qt5::Widgets)
 add_executable(myHexEditor main.cpp resources.qrc)

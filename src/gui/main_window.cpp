@@ -3,6 +3,7 @@
 /// \brief Управление документами; тяжёлые операции выполняются вне GUI-потока
 
 #include "main_window.hpp"
+#include "data_interpreter.hpp"
 
 #include <QAbstractTableModel>
 #include <QAction>
@@ -18,6 +19,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QFontDialog>
 #include <QFormLayout>
 #include <QHeaderView>
@@ -61,6 +63,7 @@ QString offsetText(Offset value)
     return QString("0x%1").arg(value, 0, 16).toUpper();
 }
 constexpr std::size_t ResultLimit = 100000;
+constexpr int LayoutVersion = 1;
 void validateAnnotations(const std::vector<Annotation> &tags)
 {
     std::size_t bytes = tags.size() * sizeof(Annotation);
@@ -173,7 +176,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         restoreGeometry(settings.value("geometry").toByteArray());
     }
     if( settings.contains("layout") ) {
-        restoreState(settings.value("layout").toByteArray());
+        const auto savedLayout = settings.value("layout").toByteArray();
+        if( !restoreState(savedLayout, LayoutVersion) ) {
+            // Сохранить остальные панели старой раскладки, переместив только две изменённые.
+            restoreState(savedLayout);
+            placeAnalysisPanels();
+        }
     }
     addDocument(std::make_shared<Document>());
 }
@@ -487,7 +495,7 @@ void MainWindow::buildPanels()
     }
     form->addRow(buttons);
     searchDock->setWidget(searchWidget);
-    addDockWidget(Qt::RightDockWidgetArea, searchDock);
+    addDockWidget(Qt::LeftDockWidgetArea, searchDock);
     connect(pattern_, &QLineEdit::returnPressed, this, [this] {
         if( !busy_ ) {
             safe([&] { runSearch(false); });
@@ -498,19 +506,22 @@ void MainWindow::buildPanels()
     detailDock->setObjectName("detailsDock");
     auto *detailWidget = new QWidget(detailDock);
     auto *layout = new QVBoxLayout(detailWidget);
-    endian_ = new QComboBox(detailWidget);
-    endian_->addItems({"Little Endian", "Big Endian"});
     encoding_ = new QComboBox(detailWidget);
     encoding_->addItems({"ISO-8859-1", "Windows-1251", "KOI8-R", "UTF-8", "UTF-16LE", "UTF-16BE"});
-    details_ = new QPlainTextEdit(detailWidget);
-    details_->setReadOnly(true);
-    details_->setObjectName("dataInterpreter");
-    layout->addWidget(endian_);
     layout->addWidget(encoding_);
-    layout->addWidget(details_);
+    auto *detailTabs = new QTabWidget(detailWidget);
+    detailTabs->setObjectName("analysisTabs");
+    interpreter_ = new DataInterpreter(russian_, detailTabs);
+    detailTabs->addTab(interpreter_, text("Интерпретатор", "Interpreter"));
+    disassembly_ = new QPlainTextEdit(detailTabs);
+    disassembly_->setObjectName("disassembler");
+    disassembly_->setReadOnly(true);
+    disassembly_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    disassembly_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    detailTabs->addTab(disassembly_, text("Дизассемблер", "Disassembler"));
+    layout->addWidget(detailTabs, 1);
     detailDock->setWidget(detailWidget);
-    addDockWidget(Qt::RightDockWidgetArea, detailDock);
-    connect(endian_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { updateDetails(); });
+    addDockWidget(Qt::LeftDockWidgetArea, detailDock);
     connect(encoding_, &QComboBox::currentTextChanged, this, [this](const QString &value) {
         if( currentView() ) {
             currentView()->setEncoding(value.toLatin1());
@@ -549,6 +560,21 @@ void MainWindow::buildPanels()
             resultView_->setFocus();
         });
     });
+    placeAnalysisPanels();
+}
+
+void MainWindow::placeAnalysisPanels()
+{
+    auto *search = findChild<QDockWidget *>("searchDock");
+    auto *details = findChild<QDockWidget *>("detailsDock");
+    search->setFloating(false);
+    details->setFloating(false);
+    addDockWidget(Qt::LeftDockWidgetArea, search);
+    addDockWidget(Qt::LeftDockWidgetArea, details);
+    splitDockWidget(search, details, Qt::Vertical);
+    setCorner(Qt::BottomLeftCorner, Qt::LeftDockWidgetArea);
+    resizeDocks({search, details}, {220, 440}, Qt::Vertical);
+    resizeDocks({search}, {320}, Qt::Horizontal);
 }
 
 void MainWindow::addDocument(std::shared_ptr<Document> document)
@@ -677,7 +703,7 @@ void MainWindow::refresh()
 void MainWindow::updateDetails()
 {
     auto *view = currentView();
-    if( !view || !details_ ) {
+    if( !view || !interpreter_ ) {
         return;
     }
     const auto state = view->snapshot();
@@ -692,10 +718,12 @@ void MainWindow::updateDetails()
     }
     try {
         const auto bytes = state.read(cursor, static_cast<std::size_t>(std::min<Offset>(64, state.size() - cursor)));
-        details_->setPlainText(QString::fromStdString(interpret(bytes, endian_->currentIndex() == 1)) + "\nx86-64\n" +
-                               QString::fromStdString(disassemble(bytes, cursor, 64)));
+        interpreter_->setData(bytes);
+        disassembly_->setPlainText("x86-64\n" + QString::fromStdString(disassemble(bytes, cursor, 64)));
     } catch( const std::exception &error ) {
-        details_->setPlainText(QString::fromUtf8(error.what()));
+        const auto message = QString::fromUtf8(error.what());
+        interpreter_->setError(message);
+        disassembly_->setPlainText(message);
     }
 }
 
@@ -823,7 +851,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
         }
         QSettings settings;
         settings.setValue("geometry", saveGeometry());
-        settings.setValue("layout", saveState());
+        settings.setValue("layout", saveState(LayoutVersion));
         event->accept();
     } catch( const std::exception &error ) {
         closing_ = false;

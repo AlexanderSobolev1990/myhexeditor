@@ -19,6 +19,30 @@ int main()
         CHECK(parseHex("01 aB ff") == Bytes({1, 0xab, 0xff}));
         CHECK(xorView(document.snapshot(), {0xff}).read(0, 1) == Bytes({0xce}));
         CHECK(interpret({0xff, 0xff}, false).find("int16: -1") != std::string::npos);
+        CHECK(interpretValues({}, false).empty());
+        CHECK(interpret({0xff, 0x7f}, false) == "uint8: 255\nint8: -1\nuint16: 32767\nint16: 32767\n");
+        const auto interpreted = [](const Bytes &bytes, bool big, ValueType type) {
+            const auto values = interpretValues(bytes, big);
+            const auto entry = std::find_if(values.begin(), values.end(),
+                                            [&](const InterpretedValue &value) { return value.type == type; });
+            CHECK(entry != values.end());
+            return entry->value;
+        };
+        CHECK(interpreted({0x41}, false, ValueType::Binary) == "01000001");
+        CHECK(interpreted({0x41}, false, ValueType::Ascii) == "A");
+        CHECK(interpreted({0x0a}, false, ValueType::Ascii) == "LF");
+        CHECK(interpreted({0x20}, false, ValueType::Ascii) == "SP");
+        CHECK(interpreted({0xff}, false, ValueType::Ascii) == "0xFF");
+        CHECK(interpreted({0x80, 0x00}, false, ValueType::Int16) == "128");
+        CHECK(interpreted({0x80, 0x00}, true, ValueType::Int16) == "-32768");
+        CHECK(interpreted(Bytes(8, 0xff), false, ValueType::UInt64) == "18446744073709551615");
+        CHECK(interpreted(Bytes(8, 0xff), false, ValueType::Int64) == "-1");
+        CHECK(interpreted({0, 0, 0x80, 0x3f}, false, ValueType::Float32) == "1");
+        CHECK(interpreted({0x3f, 0x80, 0, 0}, true, ValueType::Float32) == "1");
+        CHECK(interpreted({0, 0, 0, 0, 0, 0, 0xf0, 0x3f}, false, ValueType::Float64) == "1");
+        CHECK(interpreted({0, 0, 0, 0x80}, false, ValueType::Float32) == "-0");
+        CHECK(interpreted({0, 0, 0x80, 0x7f}, false, ValueType::Float32) == "inf");
+        CHECK(interpreted({0, 0, 0xc0, 0x7f}, false, ValueType::Float32).find("nan") != std::string::npos);
         CHECK(disassemble({0x90, 0xc3}, 0x1000, 64).find("ret") != std::string::npos);
         document.fill(0, document.size(), 2 * 1024 * 1024 + 30, {0});
         document.replace(1024 * 1024 - 1, 4, {0xab, 0xcd, 0xab, 0xcd});

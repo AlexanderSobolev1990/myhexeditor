@@ -3,5 +3,6 @@
   * Initial C++14 binary editor release for Astra Linux 1.8.
   * Independent GUI, CLI and TUI packages with shared editing semantics.
   * Streaming analysis, persistent undo and atomic file saving.
+  * Place search and analysis on the left; show a typed interpreter table.
 
  -- @MYHEXEDITOR_MAINTAINER@  @package_date@
