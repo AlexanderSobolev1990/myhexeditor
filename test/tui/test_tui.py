@@ -69,14 +69,14 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
     def plain_output():
         return re.sub(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|[()][0-2A-Za-z]|[=>])", b"", output)
 
-    def choose_columns(value, result=b"Row width updated"):
+    def cycle_columns(columns):
+        previous_status = screen.line(screen.rows - 4).rstrip()
         output.clear()
         os.write(master, b"\x02")  # Ctrl+B
-        wait_for(b"Bytes per row")
-        os.write(master, value + b"\r")
-        wait_screen(lambda: screen.line(screen.rows - 4).startswith(result.decode()))
-        columns = int(re.search(r"(\d+) bytes/row", screen.line(1))[1])
+        wait_screen(lambda: f"{columns} bytes/row" in screen.line(1))
         check_layout(columns)  # Check the immediate frame, without a resize or another command.
+        assert screen.line(screen.rows - 4).rstrip() == previous_status
+        assert b"Bytes per row (" not in plain_output() and b"Row width updated" not in plain_output()
 
     def resize(columns, rows=24):
         output.clear()
@@ -159,6 +159,11 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         assert b"RO" in output and b"\x1b[31mRW" not in output
         assert b"\x1b[30m\x1b[48;5;250m00" in output  # Black digits, gray background.
         assert b"\x1b(0" in output and b"qqqq" in output  # Terminal horizontal rule.
+        resize(148)
+        for columns in (32, 8, 16, 32, 8, 16):
+            cycle_columns(columns)  # Two complete cycles, starting from the default 16; no text input or messages.
+            check_position(0)
+        resize(100)
         os.write(master, b"\x1b[6~")  # PgDn follows the 14 data rows, excluding all footer rows.
         wait_screen(lambda: "address HEX 0xE0 |" in screen.line(1))
         check_layout(16)
@@ -292,7 +297,8 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         check_layout(16)
         os.write(master, b"\x0e")
         wait_screen(lambda: screen.line(screen.rows - 4).startswith("No match"))
-        choose_columns(b"8")
+        cycle_columns(16)  # Requested 32 is temporarily displayed as 16 in this window.
+        cycle_columns(8)
         check_layout(8)  # Explicit 8-byte rows wrap hints even in a wide terminal.
         os.write(master, b"\x1b[6~")  # Narrow rows leave 13 data rows on a 24-row screen.
         wait_screen(lambda: "address HEX 0xC2 |" in screen.line(1))  # 90 + 13 * 8.
@@ -301,12 +307,13 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         wait_screen(lambda: "address HEX 0x5A |" in screen.line(1))
         edit_row(b"41")
         check_layout(8)
-        choose_columns(b"32", b"Window too narrow")
+        cycle_columns(16)
+        cycle_columns(16)  # Advance from requested 16 to requested 32, preserving the existing status message.
         resize(148)  # Minimum terminal width for the complete 32-byte table.
         check_layout(32)
         assert b"1E 1F" in plain_output()
-        for value in (b"16", b"32", b"8", b"32"):
-            choose_columns(value)
+        for columns in (8, 16, 32):
+            cycle_columns(columns)
         for address in (0, 128, 256, 384, 511, 512):
             go_to(address, 512, 32)
         os.write(master, b"\x1bOD")  # Left from EOF: 100% must become 99%.
@@ -323,9 +330,15 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         assert b"0E 0F" not in plain_output()
         resize(160)
         assert b"1E 1F" in plain_output()  # Requested 32-byte rows survive resizing.
-        choose_columns(b"7", b"Choose auto, 8, 16 or 32")
-        edit_row(b"43")  # Invalid choice preserves the previous row width.
-        choose_columns(b"auto")
+        resize(58)
+        cycle_columns(8)  # Requested 32 -> 8 -> 16 while the window can only show 8.
+        cycle_columns(8)
+        resize(160)
+        check_layout(16)
+        cycle_columns(32)
+        edit_row(b"43")
+        cycle_columns(8)
+        cycle_columns(16)
         edit_row(b"44")
         output.clear()
         os.write(master, b"\x13")  # Ctrl+S

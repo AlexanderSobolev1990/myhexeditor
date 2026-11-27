@@ -26,8 +26,9 @@ Ctrl+K: checksum. Ctrl+G: compare files. Escape: cancel.
 Ctrl+A: toggle hexadecimal/decimal address display in the offset column and
 status line. Byte input is unchanged. F5 accepts decimal or 0x-prefixed addresses
 in either display mode.
-Ctrl+B: choose auto, 8, 16 or 32 bytes per row. Auto uses 16 bytes,
-or 8 in a narrow window. 32 bytes require at least 148 terminal columns.
+Ctrl+B: cycle 8, 16, 32, 8 bytes per row immediately, without an input prompt
+or a status message. The initial choice is 16, so the first press selects 32.
+32 bytes require at least 148 terminal columns.
 Narrower windows temporarily reduce the displayed row width; decimal address
 width is also taken into account. All three horizontal separators and the final
 F1-F10 menu borders align with the last ASCII column (51, 83 or 147 columns for
@@ -44,8 +45,7 @@ they occupy two rows, including with 8-byte rows in a wide terminal.
 One working row below the shortcuts displays input, search results, messages,
 errors or progress. Long input scrolls within this row. Shortcuts and menus remain
 visible during input and operations; resizing adjusts the data area accordingly.
-Row width updated is displayed in the working row below the fixed shortcuts,
-including in 32-byte mode.
+Ctrl+B preserves the current contents of the working row.
 Cancelling or rejecting a new search query preserves the previous search pattern.
 RW (read/write mode) is red on color terminals. The byte cursor uses dark
 digits on a light gray background. Terminal settings control the monospace font.

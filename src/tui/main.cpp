@@ -100,7 +100,7 @@ public:
     Offset cursor = 0, top = 0, anchor = 0;
     bool marking = false, text = false, insert = false, decimalAddresses = false;
     int pending = -1;
-    int requestedColumns = 0;
+    int requestedColumns = 16;
     std::string message;
     Search search;
     std::vector<Offset> differences;
@@ -114,7 +114,7 @@ public:
     Offset columnsPerRow() const
     {
         const int available = COLS >= addressWidth() + 132 ? 32 : COLS >= addressWidth() + 68 ? 16 : 8;
-        return static_cast<Offset>(std::min(requestedColumns ? requestedColumns : 16, available));
+        return static_cast<Offset>(std::min(requestedColumns, available));
     }
 
     unsigned cursorPercent() const
@@ -526,18 +526,8 @@ public:
             decimalAddresses = !decimalAddresses;
             message = decimalAddresses ? "Decimal addresses (DEC)" : "Hexadecimal addresses (HEX)";
         } else if( key == 2 ) {
-            const auto value = prompt("Bytes per row (auto/8/16/32): ");
-            if( value.empty() ) {
-                return true;
-            }
-            if( value != "auto" && value != "8" && value != "16" && value != "32" ) {
-                throw Error("Choose auto, 8, 16 or 32 bytes per row");
-            }
-            requestedColumns = value == "auto" ? 0 : std::stoi(value);
+            requestedColumns = requestedColumns == 32 ? 8 : requestedColumns * 2;
             pending = -1;
-            message = requestedColumns && columnsPerRow() < static_cast<Offset>(requestedColumns)
-                          ? "Window too narrow; fewer bytes shown until resized"
-                          : "Row width updated";
         } else if( key == KEY_F(5) ) {
             const auto at = parseOffset(prompt("Address (decimal or 0xHEX): "));
             checkRange(at, 0, doc().size());
@@ -642,7 +632,8 @@ public:
                  "\n\nArrows / PgUp / PgDn / Home / End: navigate\nF5: address; Ctrl+L: select range; F6: mark\nHEX "
                  "digit pairs edit one byte; Tab switches to ASCII text\nIns: insert/overwrite; F4: "
                  "toggle (files open RO; RW is red)\nCtrl+A: HEX/DEC addresses (byte input is unchanged)\n"
-                 "Ctrl+B: bytes per row (auto/8/16/32); narrow windows use fewer\n"
+                 "Ctrl+B: cycle row width 8 -> 16 -> 32 -> 8\n"
+                 "Narrow windows show fewer bytes until resized\n"
                  "F2/Ctrl+S: save; F9/Ctrl+Z: undo; Ctrl+Y: redo\nF7: fill; Delete/F8: delete "
                  "selection\nF3: find HEX; Ctrl+F: find literal ASCII (case-sensitive)\n"
                  "Ctrl+N: next; Shift+F3: previous (both search types)\nCtrl+O: open; Ctrl+F11/F12: switch "
