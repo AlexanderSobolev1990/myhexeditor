@@ -7,7 +7,7 @@ myhexeditor-tui \- interactive terminal binary editor without Qt
 .RI [ files ...]
 .SH DESCRIPTION
 Edit binary files in an interactive terminal, including SSH sessions.
-F1 displays keyboard help. The terminal must have at least 58 columns and 10 rows.
+F1 displays keyboard help. The terminal must have at least 58 columns and 11 rows.
 Files open read-only, including files opened with Ctrl+O and recovered sessions.
 F4 enables editing for the current document. Each document keeps its own mode.
 The -r option is retained for compatibility; read-only mode is now the default.
@@ -18,6 +18,7 @@ Ctrl+N and Shift+F3 repeat the current search forwards and backwards with wrapar
 F6: selection anchor. F7: fill. F8: delete. F9: undo. Ctrl+Y: redo.
 F10 or Ctrl+Q: quit. Tab: hexadecimal/text input. Insert: insert/overwrite.
 Ctrl+O: open another document. F11/F12: switch documents.
+The file N/M indicator shows the current document number and total document count.
 Ctrl+E: export selection. Ctrl+P: interpreter. Ctrl+D: disassembler.
 Ctrl+K: checksum. Ctrl+G: compare files. Escape: cancel.
 Ctrl+A: toggle hexadecimal/decimal address display in the offset column and
@@ -29,8 +30,10 @@ Narrower windows temporarily reduce the displayed row width; decimal address
 width is also taken into account. All three horizontal separators and the final
 F1-F10 menu borders align with the last ASCII column (51, 83 or 147 columns for
 8, 16 or 32 bytes with the normal address width). Document status stays at the top.
-Messages, progress and input prompts share one row between the lower separators.
-Long input scrolls within this row; menus remain visible, including after resizing.
+Messages and progress have a separate status row between the lower separators.
+The row below it displays the last accepted search query or an active input prompt.
+Status remains visible during input; cancelling a new query retains the previous one.
+Long input scrolls within its row; menus remain visible, including after resizing.
 RW (read/write mode) is red on color terminals. The byte cursor uses dark
 digits on a light gray background. Terminal settings control the monospace font.
 .SH RECOVERY
