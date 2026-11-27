@@ -1,6 +1,7 @@
 #include "support.hpp"
 
 #include <algorithm>
+#include <ctime>
 #include <random>
 
 int main()
@@ -21,12 +22,15 @@ int main()
         CHECK(interpret({0xff, 0xff}, false).find("int16: -1") != std::string::npos);
         CHECK(interpretValues({}, false).empty());
         CHECK(interpret({0xff, 0x7f}, false) == "uint8: 255\nint8: -1\nuint16: 32767\nint16: 32767\n");
-        const auto interpreted = [](const Bytes &bytes, bool big, ValueType type) {
+        const auto interpretedValue = [](const Bytes &bytes, bool big, ValueType type) {
             const auto values = interpretValues(bytes, big);
             const auto entry = std::find_if(values.begin(), values.end(),
                                             [&](const InterpretedValue &value) { return value.type == type; });
             CHECK(entry != values.end());
-            return entry->value;
+            return *entry;
+        };
+        const auto interpreted = [&](const Bytes &bytes, bool big, ValueType type) {
+            return interpretedValue(bytes, big, type).value;
         };
         CHECK(interpreted({0x41}, false, ValueType::Binary) == "01000001");
         CHECK(interpreted({0x41}, false, ValueType::Ascii) == "A");
@@ -43,6 +47,39 @@ int main()
         CHECK(interpreted({0, 0, 0, 0x80}, false, ValueType::Float32) == "-0");
         CHECK(interpreted({0, 0, 0x80, 0x7f}, false, ValueType::Float32) == "inf");
         CHECK(interpreted({0, 0, 0xc0, 0x7f}, false, ValueType::Float32).find("nan") != std::string::npos);
+        CHECK(interpreted(Bytes(4, 0), false, ValueType::UnixTime32) == "1970-01-01 00:00:00 UTC");
+        CHECK(interpreted({0x80, 0, 0x92, 0x65}, false, ValueType::UnixTime32) == "2024-01-01 00:00:00 UTC");
+        CHECK(interpreted({0x65, 0x92, 0, 0x80}, true, ValueType::UnixTime32) == "2024-01-01 00:00:00 UTC");
+        CHECK(interpreted({0xff, 0xff, 0xff, 0x7f}, false, ValueType::UnixTime32) == "2038-01-19 03:14:07 UTC");
+        CHECK(interpreted({0, 0, 0, 0x80}, false, ValueType::UnixTime32) == "1901-12-13 20:45:52 UTC");
+        CHECK(interpreted({0, 0, 0, 0x80}, false, ValueType::UnixTime32Unsigned) == "2038-01-19 03:14:08 UTC");
+        CHECK(interpreted(Bytes(4, 0xff), false, ValueType::UnixTime32) == "1969-12-31 23:59:59 UTC");
+        CHECK(interpreted(Bytes(4, 0xff), false, ValueType::UnixTime32Unsigned) == "2106-02-07 06:28:15 UTC");
+        CHECK(interpreted({0, 0, 0, 0, 1, 0, 0, 0}, false, ValueType::UnixTime64) == "2106-02-07 06:28:16 UTC");
+        CHECK(interpreted({0x7f, 0x41, 0xf4, 0xff, 0x3a, 0, 0, 0}, false, ValueType::UnixTime64) ==
+              "9999-12-31 23:59:59 UTC");
+        CHECK(interpreted({0, 9, 0x6e, 0x88, 0xf1, 0xff, 0xff, 0xff}, false, ValueType::UnixTime64) ==
+              "0001-01-01 00:00:00 UTC");
+        CHECK(!interpretedValue({0x80, 0x41, 0xf4, 0xff, 0x3a, 0, 0, 0}, false, ValueType::UnixTime64).valid);
+        CHECK(!interpretedValue({0xff, 8, 0x6e, 0x88, 0xf1, 0xff, 0xff, 0xff}, false, ValueType::UnixTime64).valid);
+        CHECK(!interpretedValue(Bytes(8, 0xff), false, ValueType::UnixTime64Unsigned).valid);
+        CHECK(!interpretedValue({0, 0, 0, 0, 0, 0, 0, 0x80}, false, ValueType::UnixTime64).valid);
+        CHECK(interpret(Bytes(4, 0), false) ==
+              "uint8: 0\nint8: 0\nuint16: 0\nint16: 0\nuint32: 0\nint32: 0\nfloat: 0\n");
+        const auto *oldTimezone = std::getenv("TZ");
+        const bool hadTimezone = oldTimezone != nullptr;
+        const std::string savedTimezone = oldTimezone ? oldTimezone : "";
+        for( const auto *zone : {"UTC0", "MSK-3", "EST5EDT"} ) {
+            CHECK(::setenv("TZ", zone, 1) == 0);
+            ::tzset();
+            CHECK(interpreted({0x80, 0, 0x92, 0x65}, false, ValueType::UnixTime32) == "2024-01-01 00:00:00 UTC");
+        }
+        if( hadTimezone ) {
+            ::setenv("TZ", savedTimezone.c_str(), 1);
+        } else {
+            ::unsetenv("TZ");
+        }
+        ::tzset();
         CHECK(disassemble({0x90, 0xc3}, 0x1000, 64).find("ret") != std::string::npos);
         document.fill(0, document.size(), 2 * 1024 * 1024 + 30, {0});
         document.replace(1024 * 1024 - 1, 4, {0xab, 0xcd, 0xab, 0xcd});

@@ -49,11 +49,29 @@ void compare(const Snapshot &first, const Snapshot &second, const std::function<
 std::string checksum(const Snapshot &snapshot, const std::string &algorithm, Offset offset, Offset length,
                      const Task &task = {});
 Snapshot xorView(const Snapshot &snapshot, const Bytes &key);
-enum class ValueType { Binary, Ascii, UInt8, Int8, UInt16, Int16, UInt32, Int32, Float32, UInt64, Int64, Float64 };
+enum class ValueType {
+    Binary,
+    Ascii,
+    UInt8,
+    Int8,
+    UInt16,
+    Int16,
+    UInt32,
+    Int32,
+    Float32,
+    UInt64,
+    Int64,
+    Float64,
+    UnixTime32,
+    UnixTime32Unsigned,
+    UnixTime64,
+    UnixTime64Unsigned
+};
 struct InterpretedValue
 {
     ValueType type;
     std::string value;
+    bool valid = true; ///< Для UnixTime: дата находится в диапазоне 0001..9999 года.
 };
 /// \brief Возвращает только значения, для которых достаточно исходных байтов.
 std::vector<InterpretedValue> interpretValues(const Bytes &data, bool bigEndian);

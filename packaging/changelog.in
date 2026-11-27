@@ -4,5 +4,6 @@
   * Independent GUI, CLI and TUI packages with shared editing semantics.
   * Streaming analysis, persistent undo and atomic file saving.
   * Place search and analysis on the left; show a typed interpreter table.
+  * Interpret selected UnixTime seconds as UTC, independently of local timezone.
 
  -- @MYHEXEDITOR_MAINTAINER@  @package_date@

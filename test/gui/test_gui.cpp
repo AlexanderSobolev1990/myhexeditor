@@ -85,7 +85,7 @@ private slots:
         auto *tabs = window.findChild<QTabWidget *>("analysisTabs");
         auto *assembly = window.findChild<QPlainTextEdit *>("disassembler");
         QVERIFY(table && endian && positive && tabs && assembly);
-        QCOMPARE(table->rowCount(), 8);
+        QCOMPARE(table->rowCount(), 10);
         QCOMPARE(table->columnCount(), 2);
         QCOMPARE(table->editTriggers(), QAbstractItemView::EditTriggers(QAbstractItemView::NoEditTriggers));
         auto *view = window.currentView();
@@ -117,7 +117,7 @@ private slots:
         QCOMPARE(table->item(3, 1)->text(), QString::fromUtf8("—"));
         QCOMPARE(table->item(7, 1)->text(), QString::fromUtf8("—"));
         view->setCursor(8);
-        for( int row = 0; row < 8; ++row ) {
+        for( int row = 0; row < table->rowCount(); ++row ) {
             QCOMPARE(table->item(row, 1)->text(), QString::fromUtf8("—"));
         }
         view->setCursor(0);
@@ -126,6 +126,44 @@ private slots:
         QApplication::clipboard()->clear();
         QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
         QCOMPARE(QApplication::clipboard()->text(), QString("-128"));
+    }
+    void unixTimeUsesSelectedBytesAndUtc()
+    {
+        MainWindow window;
+        window.show();
+        auto *table = window.findChild<QTableWidget *>("dataInterpreter");
+        auto *endian = window.findChild<QComboBox *>("interpreterEndian");
+        auto *positive = window.findChild<QCheckBox *>("interpreterUnsigned");
+        QVERIFY(table && endian && positive);
+        auto *view = window.currentView();
+        view->edit(0, 0, {0xff, 0, 0, 0, 0, 1, 0, 0, 0, 0x77});
+        view->select(1, 4);
+        QCOMPARE(table->item(8, 1)->text(), QString("1970-01-01 00:00:00 UTC"));
+        QCOMPARE(table->item(9, 1)->text(), QString::fromUtf8("—"));
+        view->select(1, 8);
+        QCOMPARE(table->item(9, 1)->text(), QString("2106-02-07 06:28:16 UTC"));
+        view->setCursor(5);
+        view->setCursor(1, true); // Обратное выделение использует ту же левую границу.
+        QCOMPARE(table->item(8, 1)->text(), QString("1970-01-01 00:00:00 UTC"));
+        QCOMPARE(table->item(9, 1)->text(), QString::fromUtf8("—"));
+        view->edit(1, 4, {0, 0, 0, 1});
+        view->select(1, 4);
+        endian->setCurrentIndex(1);
+        QCOMPARE(table->item(8, 1)->text(), QString("1970-01-01 00:00:01 UTC"));
+        view->edit(1, 4, {0xff, 0xff, 0xff, 0xff});
+        view->select(1, 4);
+        QCOMPARE(table->item(8, 1)->text(), QString("1969-12-31 23:59:59 UTC"));
+        positive->setChecked(true);
+        QCOMPARE(table->item(8, 1)->text(), QString("2106-02-07 06:28:15 UTC"));
+        view->edit(1, 8, Bytes(8, 0xff));
+        view->select(1, 8);
+        QVERIFY(!table->item(9, 1)->data(Qt::UserRole).toBool());
+        QVERIFY(!table->item(9, 1)->text().isEmpty());
+        QVERIFY(table->item(9, 1)->text() != QString::fromUtf8("—"));
+        view->select(1, 3);
+        QCOMPARE(table->item(8, 1)->text(), QString::fromUtf8("—"));
+        view->setCursor(5);
+        QCOMPARE(table->item(8, 1)->text(), QString("2106-02-07 06:28:15 UTC"));
     }
     void hexInputIsOneUndoStep()
     {

@@ -10,6 +10,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QFontDatabase>
+#include <QFontMetrics>
 #include <QHeaderView>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -40,7 +41,7 @@ DataInterpreter::DataInterpreter(bool russian, QWidget *parent) : QWidget(parent
     options->addWidget(endian_, 1);
     options->addWidget(unsigned_);
     layout->addLayout(options);
-    table_ = new QTableWidget(8, 2, this);
+    table_ = new QTableWidget(10, 2, this);
     table_->setObjectName("dataInterpreter");
     table_->setHorizontalHeaderLabels({text("Тип", "Type"), text("Значение", "Value")});
     table_->verticalHeader()->hide();
@@ -51,6 +52,7 @@ DataInterpreter::DataInterpreter(bool russian, QWidget *parent) : QWidget(parent
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setAlternatingRowColors(true);
     table_->setWordWrap(false);
+    table_->verticalHeader()->setMinimumSectionSize(0);
     const QStringList labels = {"Binary",
                                 "ASCII",
                                 text("8 бит", "8 bit"),
@@ -58,14 +60,20 @@ DataInterpreter::DataInterpreter(bool russian, QWidget *parent) : QWidget(parent
                                 text("32 бита", "32 bit"),
                                 text("64 бита", "64 bit"),
                                 "Float (32)",
-                                "Double (64)"};
+                                "Double (64)",
+                                "UnixTime 32",
+                                "UnixTime 64"};
     for( int row = 0; row < labels.size(); ++row ) {
         table_->setItem(row, 0, new QTableWidgetItem(labels[row]));
         auto *value = new QTableWidgetItem;
         value->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         table_->setItem(row, 1, value);
+        table_->setRowHeight(row, std::max(table_->fontMetrics().height(), QFontMetrics(value->font()).height()) + 6);
     }
-    table_->resizeRowsToContents();
+    table_->item(8, 0)->setToolTip(
+        text("32-битное число секунд с 1970-01-01 00:00:00 UTC", "32-bit seconds since 1970-01-01 00:00:00 UTC"));
+    table_->item(9, 0)->setToolTip(
+        text("64-битное число секунд с 1970-01-01 00:00:00 UTC", "64-bit seconds since 1970-01-01 00:00:00 UTC"));
     auto *copy = new QAction(text("Копировать значение", "Copy value"), table_);
     copy->setObjectName("actionCopyInterpretedValue");
     copy->setShortcut(QKeySequence::Copy);
@@ -111,21 +119,28 @@ void DataInterpreter::refresh()
                                positive ? ValueType::UInt32 : ValueType::Int32,
                                positive ? ValueType::UInt64 : ValueType::Int64,
                                ValueType::Float32,
-                               ValueType::Float64};
-    const std::size_t sizes[] = {1, 1, 1, 2, 4, 8, 4, 8};
+                               ValueType::Float64,
+                               positive ? ValueType::UnixTime32Unsigned : ValueType::UnixTime32,
+                               positive ? ValueType::UnixTime64Unsigned : ValueType::UnixTime64};
+    const std::size_t sizes[] = {1, 1, 1, 2, 4, 8, 4, 8, 4, 8};
     const auto values = interpretValues(bytes_, endian_->currentIndex() == 1);
     for( int row = 0; row < table_->rowCount(); ++row ) {
         auto *item = table_->item(row, 1);
         const auto found = std::find_if(values.begin(), values.end(),
                                         [&](const InterpretedValue &entry) { return entry.type == types[row]; });
         const bool available = found != values.end();
-        item->setData(Qt::UserRole, available);
-        item->setText(available ? QString::fromStdString(found->value) : QString::fromUtf8("—"));
-        item->setToolTip(available
-                             ? item->text()
-                             : text("Недостаточно байтов: нужно %1, доступно %2", "Not enough bytes: need %1, have %2")
+        const bool valid = available && found->valid;
+        item->setData(Qt::UserRole, valid);
+        item->setText(!available ? QString::fromUtf8("—")
+                      : valid    ? QString::fromStdString(found->value)
+                                 : text("Вне диапазона", "Out of range"));
+        item->setToolTip(!available
+                             ? text("Недостаточно байтов: нужно %1, доступно %2", "Not enough bytes: need %1, have %2")
                                    .arg(static_cast<qulonglong>(sizes[row]))
-                                   .arg(static_cast<qulonglong>(bytes_.size())));
+                                   .arg(static_cast<qulonglong>(bytes_.size()))
+                         : valid ? item->text()
+                                 : text("Допустимы даты от 0001-01-01 до 9999-12-31 UTC",
+                                        "Supported dates: 0001-01-01 through 9999-12-31 UTC"));
     }
 }
 

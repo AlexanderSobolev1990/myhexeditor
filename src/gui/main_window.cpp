@@ -447,7 +447,7 @@ void MainWindow::buildMenus()
     auto *help = menuBar()->addMenu(text("Справка", "Help"));
     add(help, "О программе", "About", "actionAbout", {}, [this] {
         QMessageBox::about(this, "myHexEditor",
-                           text("Двоичный редактор для Astra Linux\n", "Binary editor for Astra Linux\n") +
+                           text("Двоичный редактор\n", "Binary editor\n") +
                                "myHexEditor " MYHEXEDITOR_VERSION
                                "\nC++14 · Qt 5 · CLI/TUI without Qt\nGPL-3.0-or-later");
     });
@@ -718,7 +718,12 @@ void MainWindow::updateDetails()
     }
     try {
         const auto bytes = state.read(cursor, static_cast<std::size_t>(std::min<Offset>(64, state.size() - cursor)));
-        interpreter_->setData(bytes);
+        if( selected.second ) {
+            interpreter_->setData(
+                state.read(selected.first, static_cast<std::size_t>(std::min<Offset>(8, selected.second))));
+        } else {
+            interpreter_->setData(bytes);
+        }
         disassembly_->setPlainText("x86-64\n" + QString::fromStdString(disassemble(bytes, cursor, 64)));
     } catch( const std::exception &error ) {
         const auto message = QString::fromUtf8(error.what());

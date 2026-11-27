@@ -12,8 +12,10 @@
 #include <cctype>
 #include <cerrno>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <locale>
 #include <openssl/evp.h>
 #include <sstream>
 
@@ -21,6 +23,27 @@ namespace MyHexEditor
 {
 namespace
 {
+constexpr std::int64_t UnixTimeMinimum = -62135596800LL;
+constexpr std::int64_t UnixTimeMaximum = 253402300799LL;
+
+std::string utcTimestamp(std::int64_t seconds)
+{
+    if( seconds < UnixTimeMinimum || seconds > UnixTimeMaximum ) {
+        return {};
+    }
+    const auto timestamp = static_cast<std::time_t>(seconds);
+    std::tm utc{};
+    if( static_cast<std::int64_t>(timestamp) != seconds || !::gmtime_r(&timestamp, &utc) ) {
+        return {};
+    }
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out << std::setfill('0') << std::setw(4) << utc.tm_year + 1900 << '-' << std::setw(2) << utc.tm_mon + 1 << '-'
+        << std::setw(2) << utc.tm_mday << ' ' << std::setw(2) << utc.tm_hour << ':' << std::setw(2) << utc.tm_min << ':'
+        << std::setw(2) << utc.tm_sec << " UTC";
+    return out.str();
+}
+
 int digit(char c)
 {
     if( c >= '0' && c <= '9' ) {
@@ -551,6 +574,16 @@ std::vector<InterpretedValue> interpretValues(const Bytes &data, bool bigEndian)
             numberText << std::setprecision(std::numeric_limits<double>::max_digits10) << number;
             result.push_back({ValueType::Float64, numberText.str()});
         }
+        if( size == 4 || size == 8 ) {
+            const auto signedDate = utcTimestamp(signedValue);
+            const auto unsignedDate = value <= static_cast<std::uint64_t>(UnixTimeMaximum)
+                                          ? utcTimestamp(static_cast<std::int64_t>(value))
+                                          : std::string();
+            result.push_back(
+                {size == 4 ? ValueType::UnixTime32 : ValueType::UnixTime64, signedDate, !signedDate.empty()});
+            result.push_back({size == 4 ? ValueType::UnixTime32Unsigned : ValueType::UnixTime64Unsigned, unsignedDate,
+                              !unsignedDate.empty()});
+        }
     }
     return result;
 }
@@ -561,7 +594,7 @@ std::string interpret(const Bytes &data, bool bigEndian)
                                   "uint32", "int32", "float", "uint64", "int64",  "double"};
     std::ostringstream out;
     for( const auto &value : interpretValues(data, bigEndian) ) {
-        if( value.type != ValueType::Binary && value.type != ValueType::Ascii ) {
+        if( value.type >= ValueType::UInt8 && value.type <= ValueType::Float64 ) {
             out << names[static_cast<std::size_t>(value.type)] << ": " << value.value << '\n';
         }
     }
