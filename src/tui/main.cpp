@@ -18,6 +18,9 @@ namespace
 {
 constexpr int NextDocumentKey = KEY_F(35);     // Ctrl+F11
 constexpr int PreviousDocumentKey = KEY_F(36); // Ctrl+F12
+constexpr int InterpreterWidth = 40;
+constexpr int InterpreterGap = 2;
+constexpr int InterpreterMinimumRows = 24;
 const std::string GeneralShortcuts = "Ctrl+A HEX/DEC | Ctrl+B row width | Tab HEX/Text";
 const std::string SearchShortcuts = "Search: F3 HEX / Ctrl+F ASCII";
 const std::string AllShortcuts = GeneralShortcuts + "  " + SearchShortcuts;
@@ -99,6 +102,7 @@ public:
     }
     Offset cursor = 0, top = 0, anchor = 0;
     bool marking = false, text = false, insert = false, decimalAddresses = false;
+    bool interpreter = false, bigEndian = false, unsignedValues = false;
     int pending = -1;
     int requestedColumns = 16;
     std::string message;
@@ -111,9 +115,17 @@ public:
         return decimalAddresses ? std::max(16, static_cast<int>(std::to_string(doc().size()).size())) : 16;
     }
 
+    int interpreterSpace() const
+    {
+        return interpreter && COLS >= InterpreterWidth + InterpreterGap + 58 && LINES >= InterpreterMinimumRows
+                   ? InterpreterWidth + InterpreterGap
+                   : 0;
+    }
+
     Offset columnsPerRow() const
     {
-        const int available = COLS >= addressWidth() + 132 ? 32 : COLS >= addressWidth() + 68 ? 16 : 8;
+        const int width = COLS - interpreterSpace();
+        const int available = width >= addressWidth() + 132 ? 32 : width >= addressWidth() + 68 ? 16 : 8;
         return static_cast<Offset>(std::min(requestedColumns, available));
     }
 
@@ -130,18 +142,21 @@ public:
 
     struct ViewLayout
     {
-        int width, rows, hintRow, hintRows, statusRow;
+        int width, rows, hintRow, hintRows, statusRow, tableX;
         bool valid;
     };
     ViewLayout layout() const
     {
-        const int width = std::max(0, std::min(COLS - 1, addressWidth() + static_cast<int>(columnsPerRow()) * 4 + 3));
+        const int tableX = interpreterSpace();
+        const int width =
+            std::max(0, std::min(COLS - 1, tableX + addressWidth() + static_cast<int>(columnsPerRow()) * 4 + 3));
         const int hintRows = width >= static_cast<int>(AllShortcuts.size()) ? 1 : 2;
         return {width,
                 std::max(1, LINES - 9 - hintRows),
                 std::max(0, LINES - 4 - hintRows),
                 hintRows,
                 std::max(0, LINES - 4),
+                tableX,
                 COLS >= 58 && LINES >= 10 + hintRows};
     }
 
@@ -172,12 +187,67 @@ public:
         mvaddch(y, width - 1, '|');
     }
 
-    std::pair<Offset, Offset> range()
+    std::pair<Offset, Offset> range() const
     {
         if( marking ) {
-            return {std::min(anchor, cursor), std::max(anchor, cursor) - std::min(anchor, cursor)};
+            const auto first = std::min(anchor, cursor);
+            const auto last = std::max(anchor, cursor);
+            return {first, last - first + (last < doc().size() ? 1 : 0)};
         }
         return {cursor, cursor < doc().size() ? 1 : 0};
+    }
+
+    void drawInterpreter(const Snapshot &state)
+    {
+        const auto selected = range();
+        const auto start = marking ? selected.first : cursor;
+        const auto length = std::min<Offset>(8, marking ? selected.second : state.size() - start);
+        const auto values = interpretValues(state.read(start, static_cast<std::size_t>(length)), bigEndian);
+        const ValueType types[] = {ValueType::Binary,
+                                   ValueType::Ascii,
+                                   unsignedValues ? ValueType::UInt8 : ValueType::Int8,
+                                   unsignedValues ? ValueType::UInt16 : ValueType::Int16,
+                                   unsignedValues ? ValueType::UInt32 : ValueType::Int32,
+                                   unsignedValues ? ValueType::UInt64 : ValueType::Int64,
+                                   ValueType::Float32,
+                                   ValueType::Float64,
+                                   unsignedValues ? ValueType::UnixTime32Unsigned : ValueType::UnixTime32,
+                                   unsignedValues ? ValueType::UnixTime64Unsigned : ValueType::UnixTime64};
+        const char *labels[] = {"Binary", "ASCII",      "8 bit",       "16 bit",      "32 bit",
+                                "64 bit", "Float (32)", "Double (64)", "UnixTime 32", "UnixTime 64"};
+        attron(COLOR_PAIR(1) | A_BOLD);
+        const auto title =
+            std::string("Interpreter ") + (bigEndian ? "BE" : "LE") + (unsignedValues ? " unsigned" : " signed");
+        mvaddnstr(2, 0, title.c_str(), InterpreterWidth);
+        attroff(COLOR_PAIR(1) | A_BOLD);
+        for( int row : {3, 15} ) {
+            mvhline(row, 1, ACS_HLINE, InterpreterWidth - 2);
+            mvaddch(row, 0, row == 3 ? ACS_ULCORNER : ACS_LLCORNER);
+            mvaddch(row, 13, row == 3 ? ACS_TTEE : ACS_BTEE);
+            mvaddch(row, InterpreterWidth - 1, row == 3 ? ACS_URCORNER : ACS_LRCORNER);
+        }
+        for( int row = 4; row < 15; ++row ) {
+            for( int x : {0, 13, InterpreterWidth - 1} ) {
+                mvaddch(row, x, ACS_VLINE);
+            }
+        }
+        mvaddstr(4, 1, "Type");
+        mvaddstr(4, 14, "Value");
+        for( std::size_t row = 0; row < 10; ++row ) {
+            const auto found = std::find_if(values.begin(), values.end(),
+                                            [&](const InterpretedValue &value) { return value.type == types[row]; });
+            const auto value = found == values.end() ? "--" : found->valid ? found->value : "Out of range";
+            mvaddnstr(static_cast<int>(row) + 5, 1, labels[row], 12);
+            if( found != values.end() && !found->valid ) {
+                attron(COLOR_PAIR(3));
+            }
+            mvaddnstr(static_cast<int>(row) + 5, 14, value.c_str(), InterpreterWidth - 15);
+            attroff(COLOR_PAIR(3));
+        }
+        std::ostringstream context;
+        context << "At 0x" << std::hex << std::uppercase << start << std::dec << " | " << length << " bytes";
+        mvaddnstr(16, 0, context.str().c_str(), InterpreterWidth);
+        mvaddnstr(17, 0, "Ctrl+T LE/BE | Ctrl+U signed/unsigned", InterpreterWidth);
     }
     std::string prompt(const std::string &label, std::string value = {})
     {
@@ -405,6 +475,9 @@ public:
         }
         status << " | size " << doc().size() << " | file " << current + 1 << '/' << documents.size()
                << " (Ctrl+F11/12)";
+        if( marking ) {
+            status << " | Mark " << range().second;
+        }
         const auto suffix = " | " + std::to_string(columns) + " bytes/row | " + std::to_string(cursorPercent()) + '%';
         auto statusText = status.str();
         const auto metadataWidth = static_cast<std::size_t>(COLS - 3) - suffix.size();
@@ -415,15 +488,16 @@ public:
         statusText += suffix;
         mvaddnstr(1, 2, statusText.c_str(), COLS - 3);
         attron(COLOR_PAIR(1));
-        mvaddstr(2, 0, decimalAddresses ? "Offset (DEC)" : "Offset (HEX)");
-        const int hexStart = addressWidth() + 2;
+        mvaddstr(2, view.tableX, decimalAddresses ? "Offset (DEC)" : "Offset (HEX)");
+        const int hexStart = view.tableX + addressWidth() + 2;
         for( Offset column = 0; column < columns; ++column ) {
             mvprintw(2, hexStart + static_cast<int>(column) * 3, "%02X", static_cast<unsigned>(column));
         }
         mvaddstr(2, hexStart + 1 + static_cast<int>(columns) * 3, "ASCII");
         attroff(COLOR_PAIR(1));
-        mvhline(3, 0, ACS_HLINE, view.width);
+        mvhline(3, view.tableX, ACS_HLINE, view.width - view.tableX);
         const auto state = doc().snapshot();
+        const auto selected = range();
         for( Offset row = 0; row < rows; ++row ) {
             const auto at = top + row * columns;
             if( at > doc().size() ) {
@@ -431,14 +505,16 @@ public:
             }
             const auto bytes = state.read(at, static_cast<std::size_t>(std::min(columns, doc().size() - at)));
             const int y = static_cast<int>(row) + 4;
-            mvprintw(y, 0, decimalAddresses ? "%0*llu " : "%0*llX ", addressWidth(),
+            mvprintw(y, view.tableX, decimalAddresses ? "%0*llu " : "%0*llX ", addressWidth(),
                      static_cast<unsigned long long>(at));
             for( Offset column = 0; column < columns; ++column ) {
                 const auto pos = at + column;
                 if( pos == cursor ) {
-                    attron(has_colors() ? COLOR_PAIR(4) : A_REVERSE);
-                } else if( marking && pos >= std::min(anchor, cursor) && pos < std::max(anchor, cursor) ) {
-                    attron(COLOR_PAIR(2));
+                    attron(marking        ? (has_colors() ? COLOR_PAIR(2) : A_REVERSE) | A_UNDERLINE
+                           : has_colors() ? COLOR_PAIR(4)
+                                          : A_REVERSE);
+                } else if( marking && pos >= selected.first && pos - selected.first < selected.second ) {
+                    attron(has_colors() ? COLOR_PAIR(2) : A_REVERSE);
                 }
                 const int x = hexStart + static_cast<int>(column) * 3;
                 if( column < bytes.size() ) {
@@ -452,15 +528,21 @@ public:
                 attrset(A_NORMAL);
             }
         }
+        if( view.tableX ) {
+            drawInterpreter(state);
+        }
         mvhline(view.hintRow - 1, 0, ACS_HLINE, view.width);
         writeLine(view.hintRow, view.hintRows == 1 ? AllShortcuts : GeneralShortcuts);
         if( view.hintRows == 2 ) {
             writeLine(view.hintRow + 1, SearchShortcuts);
         }
-        writeStatus(pending >= 0 ? "Type second hex digit; Esc cancels" : message);
+        writeStatus(pending >= 0 ? "Type second hex digit; Esc cancels"
+                    : interpreter && !view.tableX && message.empty()
+                        ? "Interpreter needs 100 columns and 24 rows; Ctrl+S hides"
+                        : message);
         mvhline(view.statusRow + 1, 0, ACS_HLINE, view.width);
-        keyTable(view.statusRow + 2, {"F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"}, view.width);
-        keyTable(view.statusRow + 3, {"F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"}, view.width);
+        keyTable(view.statusRow + 2, {"F1 Help", "F2 Mark", "F3 Find", "F4 RO/RW", "F5 Go"}, view.width);
+        keyTable(view.statusRow + 3, {"F6 Save", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"}, view.width);
     }
     bool key(int key)
     {
@@ -516,7 +598,7 @@ public:
         } else if( key == KEY_IC ) {
             insert = !insert;
             pending = -1;
-        } else if( key == KEY_F(2) || key == 19 ) {
+        } else if( key == KEY_F(6) ) {
             save();
         } else if( key == KEY_F(4) ) {
             documents[current].readOnly = !readOnly();
@@ -533,9 +615,10 @@ public:
             checkRange(at, 0, doc().size());
             cursor = at;
             pending = -1;
-        } else if( key == KEY_F(6) ) {
+        } else if( key == KEY_F(2) ) {
             marking = !marking;
             anchor = cursor;
+            pending = -1;
         } else if( key == KEY_F(9) || key == 26 ) {
             writable();
             doc().undo();
@@ -584,8 +667,8 @@ public:
             const auto count = parseOffset(prompt("Selection length: "));
             checkRange(start, count, doc().size());
             anchor = start;
-            cursor = start + count;
-            marking = true;
+            cursor = start + (count ? count - 1 : 0);
+            marking = count != 0;
         } else if( key == 5 ) {
             const auto selected = range();
             const auto path = prompt("Export selection to: ");
@@ -597,10 +680,14 @@ public:
             }
             doc().exportRange(path, selected.first, selected.second, task());
             message = "Export complete";
-        } else if( key == 16 ) {
-            page(interpret(
-                doc().snapshot().read(cursor, static_cast<std::size_t>(std::min<Offset>(8, doc().size() - cursor))),
-                false));
+        } else if( key == 19 || key == 16 ) {
+            interpreter = !interpreter;
+            pending = -1;
+            message.clear();
+        } else if( key == 20 && interpreter ) {
+            bigEndian = !bigEndian;
+        } else if( key == 21 && interpreter ) {
+            unsignedValues = !unsignedValues;
         } else if( key == 4 ) {
             page(disassemble(
                 doc().snapshot().read(cursor, static_cast<std::size_t>(std::min<Offset>(4096, doc().size() - cursor))),
@@ -629,15 +716,18 @@ public:
             cursor = std::min(differences[differenceIndex], doc().size());
         } else if( key == KEY_F(1) ) {
             page("myHexEditor TUI " MYHEXEDITOR_VERSION
-                 "\n\nArrows / PgUp / PgDn / Home / End: navigate\nF5: address; Ctrl+L: select range; F6: mark\nHEX "
+                 "\n\nArrows / PgUp / PgDn / Home / End: navigate\nF5: address; Ctrl+L: select range; F2: mark\nHEX "
                  "digit pairs edit one byte; Tab switches to ASCII text\nIns: insert/overwrite; F4: "
                  "toggle (files open RO; RW is red)\nCtrl+A: HEX/DEC addresses (byte input is unchanged)\n"
                  "Ctrl+B: cycle row width 8 -> 16 -> 32 -> 8\n"
                  "Narrow windows show fewer bytes until resized\n"
-                 "F2/Ctrl+S: save; F9/Ctrl+Z: undo; Ctrl+Y: redo\nF7: fill; Delete/F8: delete "
+                 "F6: save; F9/Ctrl+Z: undo; Ctrl+Y: redo\nF7: fill; Delete/F8: delete "
                  "selection\nF3: find HEX; Ctrl+F: find literal ASCII (case-sensitive)\n"
                  "Ctrl+N: next; Shift+F3: previous (both search types)\nCtrl+O: open; Ctrl+F11/F12: switch "
-                 "documents\nCtrl+E: export selection; Ctrl+P: interpreter\nCtrl+D: x86-64 disassembly; Ctrl+K: "
+                 "documents\nCtrl+E: export selection; Ctrl+S/Ctrl+P: interpreter\n"
+                 "Ctrl+T: LE/BE; Ctrl+U: signed/unsigned (interpreter)\n"
+                 "Mark includes both endpoints; green cursor\n"
+                 "OVR: overwrite; INS: insert (Insert toggles)\nCtrl+D: x86-64 disassembly; Ctrl+K: "
                  "checksum\nCtrl+G: compare; ]: next difference\nEsc cancels prompts and long operations\nF10/Ctrl+Q: "
                  "quit\nRecovery checkpoint follows each completed edit.\n");
         } else if( key == KEY_RESIZE ) {

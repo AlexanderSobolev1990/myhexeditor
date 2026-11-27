@@ -13,15 +13,21 @@ Files open read-only, including files opened with Ctrl+O and recovered sessions.
 F4 enables editing for the current document. Each document keeps its own mode.
 The -r option is retained for compatibility; read-only mode is now the default.
 .SH KEYS
-F2 or Ctrl+S: save. F3: search. F4: read-only toggle. F5: go to offset.
+F2: toggle Mark. F6: save. F3: search. F4: read-only toggle. F5: go to offset.
 Ctrl+F: case-sensitive literal ASCII search. F3 accepts HEX patterns and wildcards.
 Ctrl+N and Shift+F3 repeat the current search forwards and backwards with wraparound.
-F6: selection anchor. F7: fill. F8: delete. F9: undo. Ctrl+Y: redo.
+Mark includes the anchor and current byte in both directions. The cursor and
+selected HEX/ASCII bytes are green; the current byte is also underlined.
+EOF is not counted as an extra byte. F2 or Escape clears Mark.
+Ctrl+L selects an exact start and length; zero length clears the selection.
+F7: fill. F8: delete. F9: undo. Ctrl+Y: redo.
 F10 or Ctrl+Q: quit. Tab: hexadecimal/text input. Insert: insert/overwrite.
 Ctrl+O: open another document. Ctrl+F11: next document. Ctrl+F12: previous document.
 Document switching wraps around. F11/F12 without Ctrl do not switch documents.
 The file N/M (Ctrl+F11/12) indicator shows the current document number and total count.
-Ctrl+E: export selection. Ctrl+P: interpreter. Ctrl+D: disassembler.
+Ctrl+E: export selection. Ctrl+S or Ctrl+P: toggle the interpreter panel.
+Ctrl+T: toggle LE/BE. Ctrl+U: toggle signed/unsigned interpreter values.
+Ctrl+D: disassembler. Ctrl+S does not save; use F6.
 Ctrl+K: checksum. Ctrl+G: compare files. Escape: cancel.
 Ctrl+A: toggle hexadecimal/decimal address display in the offset column and
 status line. Byte input is unchanged. F5 accepts decimal or 0x-prefixed addresses
@@ -49,6 +55,18 @@ Ctrl+B preserves the current contents of the working row.
 Cancelling or rejecting a new search query preserves the previous search pattern.
 RW (read/write mode) is red on color terminals. The byte cursor uses dark
 digits on a light gray background. Terminal settings control the monospace font.
+OVR means overwrite; INS means insert. The Insert key toggles them.
+.SH INTERPRETER
+The live table is left of Offset and uses the same decoder as the GUI.
+It shows Binary, ASCII, 8/16/32/64-bit integers, Float (32), Double (64),
+UnixTime 32 and UnixTime 64. Defaults are little endian and signed values.
+UnixTime is seconds since 1970-01-01 00:00:00 UTC, independent of local timezone.
+With Mark, up to eight bytes are read from the start of the selected range;
+otherwise up to eight bytes are read at the cursor. Missing values show --;
+unsupported dates show Out of range. Read-only documents support analysis.
+The panel requires at least 100 columns and 24 rows. It hides temporarily in
+smaller terminals and returns after resizing. With the panel, 16-byte rows need
+126 columns and 32-byte rows need 190, subject to decimal offset width.
 .SH RECOVERY
 .B myhexeditor-tui --recover SESSION_DIRECTORY
 restores the latest durable checkpoint. Unsaved changes require an explicit
