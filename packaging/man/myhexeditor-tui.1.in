@@ -17,8 +17,9 @@ Ctrl+F: case-sensitive literal ASCII search. F3 accepts HEX patterns and wildcar
 Ctrl+N and Shift+F3 repeat the current search forwards and backwards with wraparound.
 F6: selection anchor. F7: fill. F8: delete. F9: undo. Ctrl+Y: redo.
 F10 or Ctrl+Q: quit. Tab: hexadecimal/text input. Insert: insert/overwrite.
-Ctrl+O: open another document. F11/F12: switch documents.
-The file N/M indicator shows the current document number and total document count.
+Ctrl+O: open another document. Ctrl+F11: next document. Ctrl+F12: previous document.
+Document switching wraps around. F11/F12 without Ctrl do not switch documents.
+The file N/M (Ctrl+F11/12) indicator shows the current document number and total count.
 Ctrl+E: export selection. Ctrl+P: interpreter. Ctrl+D: disassembler.
 Ctrl+K: checksum. Ctrl+G: compare files. Escape: cancel.
 Ctrl+A: toggle hexadecimal/decimal address display in the offset column and

@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
     try:
         wait_for(b"F10 Quit")
         check_layout(16)
-        assert "file 1/2" in screen.line(1)
+        assert "file 1/2 (Ctrl+F11/12)" in screen.line(1)
         assert screen.line(screen.rows - 4).startswith("Search:")
         assert screen.line(4)[82] == "."  # The final menu border is directly below the final ASCII byte.
         assert b"00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F" in plain_output()
@@ -164,13 +164,22 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         output.clear()
         os.write(master, b"\x1bOS")  # F4 explicitly enables editing for the first document.
         wait_for(b"\x1b[31mRW")
-        os.write(master, b"\x1b[23~FF")  # F11: the second startup file remains RO.
+        for unmodified in (b"\x1b[23~", b"\x1b[24~"):  # F11/F12 alone no longer switch documents.
+            os.write(master, unmodified)
+            time.sleep(.1)
+            check_address(0)
+            assert "file 1/2 (Ctrl+F11/12)" in screen.line(1)
+            assert screen.line(1).startswith("RW ")
+        os.write(master, b"\x1b[23;5~FF")  # Ctrl+F11: the second startup file remains RO.
         time.sleep(.1)
         check_address(0)
-        assert "file 2/2" in screen.line(1)
+        assert "file 2/2 (Ctrl+F11/12)" in screen.line(1)
         assert b"RO OVR" in plain_output() and b"Read-only mode; F4 enables editing" in plain_output()
-        os.write(master, b"\x1b[24~")  # F12: first document retains its explicit RW mode.
+        os.write(master, b"\x1b[24;5~")  # Ctrl+F12: first document retains its explicit RW mode.
         time.sleep(.1)
+        check_address(0)
+        assert "file 1/2 (Ctrl+F11/12)" in screen.line(1)
+        assert screen.line(1).startswith("RW ")
         output.clear()
         os.write(master, b"\x0f")  # Ctrl+O: newly opened file must start RO, even from an RW document.
         wait_for(b"Open file:")
@@ -179,7 +188,15 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         check_address(0)
         assert b"RO OVR" in plain_output() and b"Read-only mode; F4 enables editing" in plain_output()
         assert third.read_bytes() == b"xyz"
-        os.write(master, b"\x1b[23~")  # F11 wraps from the third document to the first.
+        os.write(master, b"\x1b[23;5~")  # Ctrl+F11 wraps from the third document to the first.
+        time.sleep(.1)
+        check_address(0)
+        assert "file 1/3 (Ctrl+F11/12)" in screen.line(1)
+        os.write(master, b"\x1b[24;5~")  # Ctrl+F12 wraps back from the first to the third.
+        time.sleep(.1)
+        check_address(0)
+        assert "file 3/3 (Ctrl+F11/12)" in screen.line(1)
+        os.write(master, b"\x1b[23;5~")
         time.sleep(.1)
         find(b"4142")  # ASCII digits are searched literally, rather than parsed as HEX bytes.
         check_address(48)

@@ -16,6 +16,9 @@ using namespace MyHexEditor;
 
 namespace
 {
+constexpr int NextDocumentKey = KEY_F(35);     // Ctrl+F11
+constexpr int PreviousDocumentKey = KEY_F(36); // Ctrl+F12
+
 volatile std::sig_atomic_t interrupted = 0;
 void interrupt(int)
 {
@@ -36,6 +39,8 @@ struct Terminal
         raw();
         noecho();
         keypad(stdscr, true);
+        define_key("\033[23;5~", NextDocumentKey);
+        define_key("\033[24;5~", PreviousDocumentKey);
         timeout(200);
         curs_set(0);
         if( has_colors() ) {
@@ -377,8 +382,8 @@ public:
         } else {
             status << std::hex << std::uppercase << cursor << std::dec;
         }
-        status << " | size " << doc().size() << " | file " << current + 1 << '/' << documents.size() << " | " << columns
-               << "B/row";
+        status << " | size " << doc().size() << " | file " << current + 1 << '/' << documents.size()
+               << " (Ctrl+F11/12) | " << columns << "B/row";
         mvaddnstr(1, 2, status.str().c_str(), COLS - 3);
         attron(COLOR_PAIR(1));
         mvaddstr(2, 0, decimalAddresses ? "Offset (DEC)" : "Offset (HEX)");
@@ -547,8 +552,8 @@ public:
             marking = false;
             pending = -1;
             message.clear();
-        } else if( key == KEY_F(11) || key == KEY_F(12) ) {
-            current = (current + (key == KEY_F(11) ? 1 : documents.size() - 1)) % documents.size();
+        } else if( key == NextDocumentKey || key == PreviousDocumentKey ) {
+            current = (current + (key == NextDocumentKey ? 1 : documents.size() - 1)) % documents.size();
             cursor = top = 0;
             marking = false;
             pending = -1;
@@ -609,7 +614,7 @@ public:
                  "Ctrl+B: bytes per row (auto/8/16/32); narrow windows use fewer\n"
                  "F2/Ctrl+S: save; F9/Ctrl+Z: undo; Ctrl+Y: redo\nF7: fill; Delete/F8: delete "
                  "selection\nF3: find HEX; Ctrl+F: find literal ASCII (case-sensitive)\n"
-                 "Ctrl+N: next; Shift+F3: previous (both search types)\nCtrl+O: open; F11/F12: switch "
+                 "Ctrl+N: next; Shift+F3: previous (both search types)\nCtrl+O: open; Ctrl+F11/F12: switch "
                  "documents\nCtrl+E: export selection; Ctrl+P: interpreter\nCtrl+D: x86-64 disassembly; Ctrl+K: "
                  "checksum\nCtrl+G: compare; ]: next difference\nEsc cancels prompts and long operations\nF10/Ctrl+Q: "
                  "quit\nRecovery checkpoint follows each completed edit.\n");
