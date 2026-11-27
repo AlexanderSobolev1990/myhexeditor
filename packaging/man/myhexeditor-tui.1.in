@@ -8,16 +8,25 @@ myhexeditor-tui \- interactive terminal binary editor without Qt
 .SH DESCRIPTION
 Edit binary files in an interactive terminal, including SSH sessions.
 F1 displays keyboard help. The terminal must have at least 58 columns and 8 rows.
+Files open read-only, including files opened with Ctrl+O and recovered sessions.
+F4 enables editing for the current document. Each document keeps its own mode.
+The -r option is retained for compatibility; read-only mode is now the default.
 .SH KEYS
 F2 or Ctrl+S: save. F3: search. F4: read-only toggle. F5: go to offset.
+Ctrl+F: case-sensitive literal ASCII search. F3 accepts HEX patterns and wildcards.
+Ctrl+N and Shift+F3 repeat the current search forwards and backwards with wraparound.
 F6: selection anchor. F7: fill. F8: delete. F9: undo. Ctrl+Y: redo.
 F10 or Ctrl+Q: quit. Tab: hexadecimal/text input. Insert: insert/overwrite.
 Ctrl+O: open another document. F11/F12: switch documents.
 Ctrl+E: export selection. Ctrl+P: interpreter. Ctrl+D: disassembler.
 Ctrl+K: checksum. Ctrl+G: compare files. Escape: cancel.
+Ctrl+A: toggle hexadecimal/decimal address display in the offset column and
+status line. Byte input is unchanged. F5 accepts decimal or 0x-prefixed addresses
+in either display mode.
 Ctrl+B: choose auto, 8, 16 or 32 bytes per row. Auto uses 16 bytes,
 or 8 in a narrow window. 32 bytes require at least 148 terminal columns.
-Narrower windows temporarily reduce the displayed row width.
+Narrower windows temporarily reduce the displayed row width; decimal address
+width is also taken into account. The compact F1-F10 table uses 51 columns.
 RW (read/write mode) is red on color terminals. The byte cursor uses dark
 digits on a light gray background. Terminal settings control the monospace font.
 .SH RECOVERY

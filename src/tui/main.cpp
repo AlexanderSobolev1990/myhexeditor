@@ -58,15 +58,31 @@ struct Terminal
 class Editor
 {
 public:
-    std::vector<std::unique_ptr<Document>> documents;
-    bool readOnly = false;
+    struct OpenDocument
+    {
+        std::unique_ptr<Document> document;
+        bool readOnly = true;
+    };
+    std::vector<OpenDocument> documents;
     std::size_t current = 0;
+    void open(std::unique_ptr<Document> document)
+    {
+        documents.push_back({std::move(document), true});
+    }
     Document &doc()
     {
-        return *documents[current];
+        return *documents[current].document;
+    }
+    const Document &doc() const
+    {
+        return *documents[current].document;
+    }
+    bool readOnly() const
+    {
+        return documents[current].readOnly;
     }
     Offset cursor = 0, top = 0, anchor = 0;
-    bool marking = false, text = false, insert = false;
+    bool marking = false, text = false, insert = false, decimalAddresses = false;
     int pending = -1;
     int requestedColumns = 0;
     std::string message;
@@ -74,15 +90,20 @@ public:
     std::vector<Offset> differences;
     std::size_t differenceIndex = 0;
 
+    int addressWidth() const
+    {
+        return decimalAddresses ? std::max(16, static_cast<int>(std::to_string(doc().size()).size())) : 16;
+    }
+
     Offset columnsPerRow() const
     {
-        const int available = COLS >= 148 ? 32 : COLS >= 84 ? 16 : 8;
+        const int available = COLS >= addressWidth() + 132 ? 32 : COLS >= addressWidth() + 68 ? 16 : 8;
         return static_cast<Offset>(std::min(requestedColumns ? requestedColumns : 16, available));
     }
 
     void keyTable(int y, const std::vector<std::string> &cells)
     {
-        const int width = (COLS - 1) / static_cast<int>(cells.size());
+        constexpr int width = 10;
         for( std::size_t i = 0; i < cells.size(); ++i ) {
             const int x = static_cast<int>(i) * width;
             mvaddch(y, x, '|');
@@ -153,7 +174,7 @@ public:
     }
     void writable()
     {
-        if( readOnly ) {
+        if( readOnly() ) {
             throw Error("Read-only mode; F4 enables editing");
         }
     }
@@ -220,14 +241,30 @@ public:
             }
         }
     }
-    void findNext(bool backward, bool ask)
+    void findNext(bool backward, bool ask, bool ascii = false)
     {
         if( ask ) {
-            search = parseSearchHex(prompt("Find HEX (?? wildcard): "));
+            Search next;
+            if( ascii ) {
+                const auto value = prompt("Find ASCII (literal text): ");
+                for( char byte : value ) {
+                    if( static_cast<unsigned char>(byte) > 127 ) {
+                        throw Error("ASCII search accepts ASCII text; use F3 for other byte values");
+                    }
+                }
+                next.bytes.assign(value.begin(), value.end());
+            } else {
+                next = parseSearchHex(prompt("Find HEX (?? wildcard): "));
+            }
+            if( next.bytes.empty() ) {
+                throw Error("Search pattern must not be empty");
+            }
+            search = std::move(next);
         }
         if( search.bytes.empty() ) {
-            throw Error("Set a search pattern with F3");
+            throw Error("Set a search pattern with F3 (HEX) or Ctrl+F (ASCII)");
         }
+        pending = -1;
         bool found = false;
         auto match = [&](Offset offset) {
             cursor = offset;
@@ -273,22 +310,29 @@ public:
                            (doc().path().empty() ? "Untitled" : doc().path()) + (doc().dirty() ? " *" : "");
         mvaddnstr(0, 0, title.c_str(), COLS - 1);
         attroff(COLOR_PAIR(1) | A_BOLD);
-        if( !readOnly ) {
+        if( !readOnly() ) {
             attron(COLOR_PAIR(3) | A_BOLD);
         }
-        mvaddstr(1, 0, readOnly ? "RO" : "RW");
+        mvaddstr(1, 0, readOnly() ? "RO" : "RW");
         attroff(COLOR_PAIR(3) | A_BOLD);
         std::ostringstream status;
-        status << ' ' << (insert ? "INS" : "OVR") << ' ' << (text ? "TEXT" : "HEX") << " | address 0x" << std::hex
-               << std::uppercase << cursor << std::dec << " | size " << doc().size() << " | tab " << current + 1 << '/'
-               << documents.size() << " | " << columns << "B/row";
+        status << ' ' << (insert ? "INS" : "OVR") << ' ' << (text ? "TEXT" : "HEX") << " | address "
+               << (decimalAddresses ? "DEC " : "HEX 0x");
+        if( decimalAddresses ) {
+            status << cursor;
+        } else {
+            status << std::hex << std::uppercase << cursor << std::dec;
+        }
+        status << " | size " << doc().size() << " | tab " << current + 1 << '/' << documents.size() << " | " << columns
+               << "B/row";
         mvaddnstr(1, 2, status.str().c_str(), COLS - 3);
         attron(COLOR_PAIR(1));
-        mvaddstr(2, 0, "Offset");
+        mvaddstr(2, 0, decimalAddresses ? "Offset (DEC)" : "Offset (HEX)");
+        const int hexStart = addressWidth() + 2;
         for( Offset column = 0; column < columns; ++column ) {
-            mvprintw(2, 18 + static_cast<int>(column) * 3, "%02X", static_cast<unsigned>(column));
+            mvprintw(2, hexStart + static_cast<int>(column) * 3, "%02X", static_cast<unsigned>(column));
         }
-        mvaddstr(2, 19 + static_cast<int>(columns) * 3, "ASCII");
+        mvaddstr(2, hexStart + 1 + static_cast<int>(columns) * 3, "ASCII");
         attroff(COLOR_PAIR(1));
         mvhline(3, 0, ACS_HLINE, COLS - 1);
         const auto state = doc().snapshot();
@@ -299,7 +343,8 @@ public:
             }
             const auto bytes = state.read(at, static_cast<std::size_t>(std::min(columns, doc().size() - at)));
             const int y = static_cast<int>(row) + 4;
-            mvprintw(y, 0, "%016llX ", static_cast<unsigned long long>(at));
+            mvprintw(y, 0, decimalAddresses ? "%0*llu " : "%0*llX ", addressWidth(),
+                     static_cast<unsigned long long>(at));
             for( Offset column = 0; column < columns; ++column ) {
                 const auto pos = at + column;
                 if( pos == cursor ) {
@@ -307,11 +352,12 @@ public:
                 } else if( marking && pos >= std::min(anchor, cursor) && pos < std::max(anchor, cursor) ) {
                     attron(COLOR_PAIR(2));
                 }
-                const int x = 18 + static_cast<int>(column) * 3;
+                const int x = hexStart + static_cast<int>(column) * 3;
                 if( column < bytes.size() ) {
                     const auto byte = bytes[static_cast<std::size_t>(column)];
                     mvprintw(y, x, "%02X", static_cast<unsigned>(byte));
-                    mvaddch(y, 19 + static_cast<int>(columns * 3 + column), byte >= 32 && byte < 127 ? byte : '.');
+                    mvaddch(y, hexStart + 1 + static_cast<int>(columns * 3 + column),
+                            byte >= 32 && byte < 127 ? byte : '.');
                 } else if( pos == cursor ) {
                     mvaddstr(y, x, "__");
                 }
@@ -319,7 +365,7 @@ public:
             }
         }
         const auto hint =
-            message.empty() ? "Ctrl+B: bytes/row | Tab: HEX/Text | Ins: insert/overwrite" : message.c_str();
+            message.empty() ? "Ctrl+A HEX/DEC | Ctrl+F ASCII | Ctrl+B row width | Tab HEX/Text" : message.c_str();
         mvaddnstr(LINES - 3, 0, pending >= 0 ? "Type second hex digit; Esc cancels" : hint, COLS - 1);
         keyTable(LINES - 2, {"F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"});
         keyTable(LINES - 1, {"F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"});
@@ -382,8 +428,12 @@ public:
         } else if( key == KEY_F(2) || key == 19 ) {
             save();
         } else if( key == KEY_F(4) ) {
-            readOnly = !readOnly;
+            documents[current].readOnly = !readOnly();
             pending = -1;
+            message.clear();
+        } else if( key == 1 ) {
+            decimalAddresses = !decimalAddresses;
+            message = decimalAddresses ? "Decimal addresses (DEC)" : "Hexadecimal addresses (HEX)";
         } else if( key == 2 ) {
             const auto value = prompt("Bytes per row (auto/8/16/32): ");
             if( value.empty() ) {
@@ -413,8 +463,10 @@ public:
             writable();
             doc().redo();
             changed();
-        } else if( key == KEY_F(3) || key == 6 ) {
+        } else if( key == KEY_F(3) ) {
             findNext(false, true);
+        } else if( key == 6 ) {
+            findNext(false, true, true);
         } else if( key == KEY_F(15) ) {
             findNext(true, false);
         } else if( key == 14 ) {
@@ -434,14 +486,18 @@ public:
         } else if( key == 15 ) {
             const auto path = prompt("Open file: ");
             std::unique_ptr<Document> next(new Document(path));
-            documents.push_back(std::move(next));
+            open(std::move(next));
             current = documents.size() - 1;
             cursor = top = 0;
             marking = false;
+            pending = -1;
+            message.clear();
         } else if( key == KEY_F(11) || key == KEY_F(12) ) {
             current = (current + (key == KEY_F(11) ? 1 : documents.size() - 1)) % documents.size();
             cursor = top = 0;
             marking = false;
+            pending = -1;
+            message.clear();
         } else if( key == 12 ) {
             const auto start = parseOffset(prompt("Selection start: "));
             const auto count = parseOffset(prompt("Selection length: "));
@@ -494,9 +550,11 @@ public:
             page("myHexEditor TUI " MYHEXEDITOR_VERSION
                  "\n\nArrows / PgUp / PgDn / Home / End: navigate\nF5: address; Ctrl+L: select range; F6: mark\nHEX "
                  "digit pairs edit one byte; Tab switches to ASCII text\nIns: insert/overwrite; F4: "
-                 "read-only (RW is red)\nCtrl+B: bytes per row (auto/8/16/32); narrow windows use fewer\n"
+                 "toggle (files open RO; RW is red)\nCtrl+A: HEX/DEC addresses (byte input is unchanged)\n"
+                 "Ctrl+B: bytes per row (auto/8/16/32); narrow windows use fewer\n"
                  "F2/Ctrl+S: save; F9/Ctrl+Z: undo; Ctrl+Y: redo\nF7: fill; Delete/F8: delete "
-                 "selection\nF3: find HEX; Ctrl+N: next; Shift+F3: previous\nCtrl+O: open; F11/F12: switch "
+                 "selection\nF3: find HEX; Ctrl+F: find literal ASCII (case-sensitive)\n"
+                 "Ctrl+N: next; Shift+F3: previous (both search types)\nCtrl+O: open; F11/F12: switch "
                  "documents\nCtrl+E: export selection; Ctrl+P: interpreter\nCtrl+D: x86-64 disassembly; Ctrl+K: "
                  "checksum\nCtrl+G: compare; ]: next difference\nEsc cancels prompts and long operations\nF10/Ctrl+Q: "
                  "quit\nRecovery checkpoint follows each completed edit.\n");
@@ -540,27 +598,27 @@ int main(int argc, char **argv)
         }
         if( argc == 2 && std::string(argv[1]) == "--help" ) {
             std::cout << "Usage: myhexeditor-tui [-r] [FILE ...]\n       myhexeditor-tui --recover SESSION\nF1 shows "
-                         "keyboard help.\n";
+                         "keyboard help. Files open read-only; F4 enables editing.\n";
             return 0;
         }
         Editor editor;
         for( int i = 1; i < argc; ++i ) {
             const std::string argument = argv[i];
-            if( argument == "-r" ) {
-                editor.readOnly = true;
+            if( argument == "-r" || argument == "--read-only" ) {
+                continue;
             } else if( argument == "--recover" ) {
                 if( ++i >= argc ) {
                     throw Error("Missing recovery session");
                 }
-                editor.documents.push_back(Document::recover(argv[i]));
+                editor.open(Document::recover(argv[i]));
             } else if( argument.compare(0, 2, "--") == 0 ) {
                 throw Error("Unknown option: " + argument);
             } else {
-                editor.documents.emplace_back(new Document(argument));
+                editor.open(std::unique_ptr<Document>(new Document(argument)));
             }
         }
         if( editor.documents.empty() ) {
-            editor.documents.emplace_back(new Document);
+            editor.open(std::unique_ptr<Document>(new Document));
         }
         Terminal terminal;
         bool running = true;
@@ -576,7 +634,7 @@ int main(int argc, char **argv)
         }
         if( interrupted ) {
             for( auto &document : editor.documents ) {
-                document->checkpoint();
+                document.document->checkpoint();
             }
             endwin();
             ::_exit(130);
