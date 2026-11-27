@@ -55,6 +55,14 @@ struct Terminal
     }
 };
 
+struct InputCursor
+{
+    ~InputCursor()
+    {
+        curs_set(0);
+    }
+};
+
 class Editor
 {
 public:
@@ -101,15 +109,37 @@ public:
         return static_cast<Offset>(std::min(requestedColumns ? requestedColumns : 16, available));
     }
 
-    void keyTable(int y, const std::vector<std::string> &cells)
+    struct ViewLayout
     {
-        constexpr int width = 10;
-        for( std::size_t i = 0; i < cells.size(); ++i ) {
-            const int x = static_cast<int>(i) * width;
-            mvaddch(y, x, '|');
-            mvaddnstr(y, x + 1, cells[i].c_str(), width - 1);
+        int width, rows, statusRow;
+        bool valid;
+    };
+    ViewLayout layout() const
+    {
+        return {std::max(0, std::min(COLS - 1, addressWidth() + static_cast<int>(columnsPerRow()) * 4 + 3)),
+                std::max(1, LINES - 9), std::max(0, LINES - 4), COLS >= 58 && LINES >= 10};
+    }
+
+    void serviceLine(const std::string &value)
+    {
+        const auto view = layout();
+        if( view.valid ) {
+            move(view.statusRow, 0);
+            clrtoeol();
+            addnstr(value.c_str(), view.width);
         }
-        mvaddch(y, width * static_cast<int>(cells.size()), '|');
+    }
+
+    void keyTable(int y, const std::vector<std::string> &cells, int width)
+    {
+        const int count = static_cast<int>(cells.size());
+        for( std::size_t i = 0; i < cells.size(); ++i ) {
+            const int x = static_cast<int>(i) * (width - 1) / count;
+            const int next = static_cast<int>(i + 1) * (width - 1) / count;
+            mvaddch(y, x, '|');
+            mvaddnstr(y, x + 1, cells[i].c_str(), next - x - 1);
+        }
+        mvaddch(y, width - 1, '|');
     }
 
     std::pair<Offset, Offset> range()
@@ -121,11 +151,23 @@ public:
     }
     std::string prompt(const std::string &label, std::string value = {})
     {
-        curs_set(1);
+        InputCursor inputCursor;
         for( ;; ) {
-            move(std::max(0, LINES - 2), 0);
-            clrtoeol();
-            addnstr((label + value).c_str(), std::max(0, COLS - 1));
+            draw();
+            const auto view = layout();
+            if( view.valid ) {
+                const auto content = label + value;
+                const auto capacity = static_cast<std::size_t>(view.width - 1);
+                auto begin = content.size() > capacity ? content.size() - capacity : 0;
+                // Не начинать видимую часть пути посреди многобайтового символа UTF-8.
+                while( begin < content.size() && (static_cast<unsigned char>(content[begin]) & 0xc0) == 0x80 ) {
+                    ++begin;
+                }
+                serviceLine(content.substr(begin));
+                curs_set(1);
+            } else {
+                curs_set(0);
+            }
             refresh();
             const int key = getch();
             if( key == ERR || key == KEY_RESIZE ) {
@@ -134,8 +176,10 @@ public:
                 }
             }
             if( key == 27 || interrupted ) {
-                curs_set(0);
                 throw Cancelled();
+            }
+            if( !view.valid ) {
+                continue;
             }
             if( key == '\n' || key == '\r' ) {
                 break;
@@ -148,13 +192,12 @@ public:
                 value += static_cast<char>(key);
             }
         }
-        curs_set(0);
         return value;
     }
     Task task()
     {
         Task result;
-        result.progress = [](Offset done, Offset total) {
+        result.progress = [this](Offset done, Offset total) {
             if( interrupted ) {
                 throw Cancelled();
             }
@@ -164,10 +207,13 @@ public:
             if( key == 27 || key == 3 ) {
                 throw Cancelled();
             }
-            move(std::max(0, LINES - 2), 0);
-            clrtoeol();
-            printw("Working: %u%%  Esc cancels",
-                   total ? static_cast<unsigned>(static_cast<long double>(done) * 100 / total) : 100U);
+            if( key == KEY_RESIZE ) {
+                draw();
+            }
+            serviceLine(
+                "Working: " +
+                std::to_string(total ? static_cast<unsigned>(static_cast<long double>(done) * 100 / total) : 100U) +
+                "%  Esc cancels");
             refresh();
         };
         return result;
@@ -294,12 +340,12 @@ public:
     void draw()
     {
         erase();
-        if( COLS < 58 || LINES < 8 ) {
-            addstr("Resize terminal to at least 58 columns and 8 rows");
-            refresh();
+        const auto view = layout();
+        if( !view.valid ) {
+            addnstr("Resize terminal to at least 58 columns and 10 rows", std::max(0, COLS - 1));
             return;
         }
-        const Offset columns = columnsPerRow(), rows = static_cast<Offset>(LINES - 7);
+        const Offset columns = columnsPerRow(), rows = static_cast<Offset>(view.rows);
         cursor = std::min(cursor, doc().size());
         if( cursor < top || cursor - top >= rows * columns ) {
             top = cursor / columns * columns;
@@ -334,7 +380,7 @@ public:
         }
         mvaddstr(2, hexStart + 1 + static_cast<int>(columns) * 3, "ASCII");
         attroff(COLOR_PAIR(1));
-        mvhline(3, 0, ACS_HLINE, COLS - 1);
+        mvhline(3, 0, ACS_HLINE, view.width);
         const auto state = doc().snapshot();
         for( Offset row = 0; row < rows; ++row ) {
             const auto at = top + row * columns;
@@ -366,15 +412,16 @@ public:
         }
         const auto hint =
             message.empty() ? "Ctrl+A HEX/DEC | Ctrl+F ASCII | Ctrl+B row width | Tab HEX/Text" : message.c_str();
-        mvaddnstr(LINES - 3, 0, pending >= 0 ? "Type second hex digit; Esc cancels" : hint, COLS - 1);
-        keyTable(LINES - 2, {"F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"});
-        keyTable(LINES - 1, {"F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"});
-        refresh();
+        mvhline(view.statusRow - 1, 0, ACS_HLINE, view.width);
+        serviceLine(pending >= 0 ? "Type second hex digit; Esc cancels" : hint);
+        mvhline(view.statusRow + 1, 0, ACS_HLINE, view.width);
+        keyTable(view.statusRow + 2, {"F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"}, view.width);
+        keyTable(view.statusRow + 3, {"F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"}, view.width);
     }
     bool key(int key)
     {
         const auto columns = columnsPerRow();
-        const auto pageSize = columns * static_cast<Offset>(std::max(1, LINES - 7));
+        const auto pageSize = columns * static_cast<Offset>(layout().rows);
         if( key == ERR ) {
             return true;
         }
@@ -625,6 +672,7 @@ int main(int argc, char **argv)
         while( running && !interrupted ) {
             try {
                 editor.draw();
+                refresh();
                 running = editor.key(getch());
             } catch( const Cancelled & ) {
                 editor.message = "Cancelled";

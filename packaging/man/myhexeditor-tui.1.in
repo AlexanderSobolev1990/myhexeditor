@@ -7,7 +7,7 @@ myhexeditor-tui \- interactive terminal binary editor without Qt
 .RI [ files ...]
 .SH DESCRIPTION
 Edit binary files in an interactive terminal, including SSH sessions.
-F1 displays keyboard help. The terminal must have at least 58 columns and 8 rows.
+F1 displays keyboard help. The terminal must have at least 58 columns and 10 rows.
 Files open read-only, including files opened with Ctrl+O and recovered sessions.
 F4 enables editing for the current document. Each document keeps its own mode.
 The -r option is retained for compatibility; read-only mode is now the default.
@@ -26,7 +26,11 @@ in either display mode.
 Ctrl+B: choose auto, 8, 16 or 32 bytes per row. Auto uses 16 bytes,
 or 8 in a narrow window. 32 bytes require at least 148 terminal columns.
 Narrower windows temporarily reduce the displayed row width; decimal address
-width is also taken into account. The compact F1-F10 table uses 51 columns.
+width is also taken into account. All three horizontal separators and the final
+F1-F10 menu borders align with the last ASCII column (51, 83 or 147 columns for
+8, 16 or 32 bytes with the normal address width). Document status stays at the top.
+Messages, progress and input prompts share one row between the lower separators.
+Long input scrolls within this row; menus remain visible, including after resizing.
 RW (read/write mode) is red on color terminals. The byte cursor uses dark
 digits on a light gray background. Terminal settings control the monospace font.
 .SH RECOVERY

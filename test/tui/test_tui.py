@@ -13,12 +13,14 @@ import tempfile
 import termios
 import time
 
+from terminal_screen import TerminalScreen
+
 exe = sys.argv[1]
 assert re.search(r"\b\d+\.\d+\.\d+\b", subprocess.check_output([exe, "--version"], text=True))
 assert "libQt" not in subprocess.check_output(["ldd", exe], text=True)
 with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
     path = Path(directory) / "data.bin"
-    initial = bytearray(128)
+    initial = bytearray(512)
     initial[48:52] = initial[64:68] = b"4142"
     initial[90:92] = b"AB"
     path.write_bytes(initial)
@@ -26,19 +28,37 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
     second.write_bytes(b"abc")
     third = Path(directory) / "third.bin"
     third.write_bytes(b"xyz")
+    long_path = Path(directory) / ("a" * 80) / ("b" * 80) / "long.bin"
+    long_path.parent.mkdir(parents=True)
+    long_path.write_bytes(b"LONG")
+    empty = Path(directory) / "empty.bin"
+    empty.write_bytes(b"")
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
     env = dict(os.environ, TERM="xterm-256color", XDG_STATE_HOME=directory)
     process = subprocess.Popen([exe, str(path), str(second)], stdin=slave, stdout=slave, stderr=slave, env=env)
     os.close(slave)
     output = bytearray()
+    screen = TerminalScreen(24, 100)
+
+    def read_output():
+        data = os.read(master, 65536)
+        output.extend(data)
+        screen.feed(data)
 
     def wait_for(fragment, timeout=8):
         end = time.monotonic() + timeout
         while fragment not in output:
             assert time.monotonic() < end, (fragment, bytes(output)[-2000:])
             if select.select([master], [], [], 0.1)[0]:
-                output.extend(os.read(master, 65536))
+                read_output()
+
+    def wait_screen(predicate, timeout=8):
+        end = time.monotonic() + timeout
+        while not predicate():
+            assert time.monotonic() < end, "\n".join(screen.line(row) for row in range(screen.rows))
+            if select.select([master], [], [], 0.1)[0]:
+                read_output()
 
     def plain_output():
         return re.sub(rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|[()][0-2A-Za-z]|[=>])", b"", output)
@@ -50,11 +70,32 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         os.write(master, value + b"\r")
         wait_for(result)
 
-    def resize(columns):
+    def resize(columns, rows=24):
         output.clear()
-        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
+        screen.resize(rows, columns)
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         process.send_signal(signal.SIGWINCH)
-        wait_for(b"F10 Quit")  # Full redraw after ncurses processes KEY_RESIZE.
+        wait_screen(lambda: "myHexEditor" in screen.line(0) and "Offset (" in screen.line(2)
+                    and "F10 Quit" in screen.line(rows - 1))
+
+    def check_layout(byte_columns):
+        width = 19 + byte_columns * 4
+        wait_screen(lambda: screen.line(screen.rows - 1)[width - 1] == "|")
+        assert screen.line(1).startswith(("RO ", "RW "))
+        for row in (3, screen.rows - 5, screen.rows - 3):
+            assert screen.line(row)[:width] == "─" * width, (row, screen.line(row))
+            assert not screen.line(row)[width:].strip()
+        first, second = screen.line(screen.rows - 2), screen.line(screen.rows - 1)
+        borders = [i for i, value in enumerate(first) if value == "|"]
+        assert len(borders) == 6 and borders[0] == 0 and borders[-1] == width - 1
+        assert borders == [i for i, value in enumerate(second) if value == "|"]
+        assert not first[width:].strip() and not second[width:].strip()
+        widths = [b - a for a, b in zip(borders, borders[1:])]
+        assert max(widths) - min(widths) <= 1
+        for label in ("F1 Help", "F2 Save", "F3 Find", "F4 RO/RW", "F5 Go"):
+            assert label in first
+        for label in ("F6 Mark", "F7 Fill", "F8 Delete", "F9 Undo", "F10 Quit"):
+            assert label in second
 
     def check_address(value, decimal=False):
         # Toggle the width to request a complete screen, independent of curses' incremental output.
@@ -76,12 +117,41 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
 
     try:
         wait_for(b"F10 Quit")
+        check_layout(16)
+        assert screen.line(4)[82] == "."  # The final menu border is directly below the final ASCII byte.
         assert b"00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F" in plain_output()
         for label in (b"|F1 Help", b"|F2 Save", b"|F4 RO/RW", b"|F7 Fill", b"|F8 Delete", b"|F10 Quit"):
             assert label in plain_output()
         assert b"RO" in output and b"\x1b[31mRW" not in output
         assert b"\x1b[30m\x1b[48;5;250m00" in output  # Black digits, gray background.
         assert b"\x1b(0" in output and b"qqqq" in output  # Terminal horizontal rule.
+        os.write(master, b"\x1b[6~")  # PgDn follows the 15 data rows, excluding all footer rows.
+        wait_screen(lambda: "address HEX 0xF0 |" in screen.line(1))
+        check_layout(16)
+        os.write(master, b"\x1b[5~")
+        wait_screen(lambda: "address HEX 0x0 |" in screen.line(1))
+        os.write(master, b"\x06")
+        wait_screen(lambda: "Find ASCII" in screen.line(screen.rows - 4))
+        check_layout(16)
+        os.write(master, b"0123456789" * 30 + b"END")
+        wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("END") and screen.y == screen.rows - 4)
+        assert screen.y == screen.rows - 4 and screen.x < 83
+        check_layout(16)
+        resize(58)
+        wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("END") and screen.y == screen.rows - 4)
+        assert screen.y == screen.rows - 4 and screen.x < 51
+        check_layout(8)
+        resize(100, rows=10)
+        check_layout(16)
+        screen.resize(9, 100)
+        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 9, 100, 0, 0))
+        process.send_signal(signal.SIGWINCH)
+        wait_screen(lambda: "Resize terminal" in screen.line(0))
+        resize(100)
+        wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("END"))
+        check_layout(16)
+        os.write(master, b"\x1b")
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith("Cancelled"))
         output.clear()
         os.write(master, b"FF\x13")  # RO blocks both editing and saving.
         wait_for(b"Read-only mode; F4 enables editing")
@@ -125,6 +195,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         time.sleep(.1)
         check_address(48, decimal=True)
         assert b"Offset (DEC)" in plain_output()
+        check_layout(16)
         assert b"0000000000000048" in plain_output()  # Row offsets use decimal too.
         output.clear()
         os.write(master, b"\x1b[15~")  # F5 still accepts 0x-prefixed addresses in DEC display mode.
@@ -143,9 +214,11 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         edit_row(b"41")
         choose_columns(b"32", b"Window too narrow")
         resize(160)
+        check_layout(32)
         assert b"1E 1F" in plain_output()
         edit_row(b"42")
         resize(58)
+        check_layout(8)
         assert b"00 01 02 03 04 05 06 07" in plain_output()
         assert b"0E 0F" not in plain_output()
         resize(160)
@@ -157,6 +230,19 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         output.clear()
         os.write(master, b"\x13")  # Ctrl+S
         wait_for(b"Saved")
+        os.write(master, b"\x0f")
+        wait_screen(lambda: "Open file:" in screen.line(screen.rows - 4))
+        os.write(master, str(long_path).encode())
+        wait_screen(lambda: screen.line(screen.rows - 4).rstrip().endswith("long.bin"))
+        check_layout(16)
+        os.write(master, b"\r")
+        wait_screen(lambda: "size 4 |" in screen.line(1) and "LONG" in screen.line(4))
+        check_layout(16)
+        os.write(master, b"\x0f")
+        wait_screen(lambda: "Open file:" in screen.line(screen.rows - 4))
+        os.write(master, str(empty).encode() + b"\r")
+        wait_screen(lambda: "size 0 |" in screen.line(1))
+        check_layout(16)
         os.write(master, b"\x11")  # Ctrl+Q
         assert process.wait(timeout=8) == 0
         expected = bytearray(initial)
