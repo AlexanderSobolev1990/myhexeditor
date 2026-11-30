@@ -1,48 +1,56 @@
+<img src="resources/icons/hicolor/128x128/apps/myhexeditor.png" width="96" height="96" alt="myhexeditor">
+
 # myhexeditor
 
-Двоичный редактор для Astra Linux 1.8: C++14, общее ядро без Qt,
-графический интерфейс Qt 5, CLI и TUI. Версия задаётся в `cmake/Version.cmake`.
+## 1. Обзор / Overview
 
-Версия 0.0.1 содержит три самостоятельных интерфейса одного редактора.
-Ядро не загружает файл целиком: исходные диапазоны читаются позиционно,
-изменённые байты хранятся на диске. Графическое окно рисует видимые строки.
+Двоичный редактор для Linux с общим ядром на C++14. Проверен на Astra Linux 1.8 x86-64. /
+A binary editor for Linux with a shared C++14 core. Tested on Astra Linux 1.8 x86-64.
 
-| Интерфейс | Программа | Возможности |
-| --- | --- | --- |
-| GUI | `myhexeditor` | Вкладки, HEX и текст, Undo/Redo, поиск и замена, сравнение, TAG, анализ |
-| CLI | `myhexeditor-cli` | Потоковые команды для сценариев и SSH, NDJSON, явное разрешение изменения исходника |
-| TUI | `myhexeditor-tui` | Интерактивное редактирование в терминале, навигация, поиск, выделение, анализ, Undo/Redo |
+| Интерфейс / Interface | Программа / Executable |
+| --- | --- |
+| GUI (Qt 5) | `myhexeditor` |
+| TUI (ncurses) | `myhexeditor-tui` |
+| CLI | `myhexeditor-cli` |
 
-Поддерживаются вставка, удаление, заполнение шаблоном, экспорт диапазона,
-точный и маскированный HEX-поиск, ASCII case folding, сравнение, CRC32 и
-OpenSSL-хеши, целочисленный/вещественный интерпретатор, UnixTime 32/64 в UTC, x86 16/32/64 через
-Capstone, XOR-экспорт. GUI импортирует XML TAG wxHexEditor и применяет TAG как
-шаблон относительно курсора. Блочные устройства открываются для чтения.
+Редактирование HEX и текста, вставка/перезапись, Undo/Redo, поиск и сравнение,
+хеши, интерпретатор чисел и UnixTime в UTC, дизассемблер x86.
+GUI также поддерживает замену и TAG wxHexEditor. Набор возможностей зависит от интерфейса. /
+HEX and text editing, insert/overwrite, undo/redo, search and comparison,
+hashes, numeric and UTC UnixTime interpretation, and x86 disassembly.
+The GUI also supports replacement and wxHexEditor TAG files. Features vary by interface.
 
-## Сборка
+Файлы читаются частями. Проверены разреженные (sparse) файлы до 1 ТиБ и полностью
+записанный файл больше 1 ГиБ. Сохранение требует места на диске для результата и истории. /
+Files are read in chunks. Tests cover sparse files up to 1 TiB and a fully written
+file larger than 1 GiB. Saving requires disk space for the result and retained history.
+
+## 2. Скриншоты / Screenshots
+
+GUI — поиск и интерпретация выделенных байтов. / GUI — search and interpretation of selected bytes.
+
+![GUI myhexeditor](doc/screenshots/gui.png)
+
+TUI — выделение и интерпретатор в терминале. / TUI — selection and interpreter in the terminal.
+
+![TUI myhexeditor](doc/screenshots/tui.png)
+
+## 3. Сборка / Build
 
 ```bash
 ./install_build_req.sh
 ./build.sh --type Release --test --package
 ```
 
-Нужны GCC с C++14, CMake ≥ 3.20, OpenSSL, Capstone, заголовки Boost;
-для TUI — ncursesw, для GUI — Qt ≥ 5.15. Тесты используют Python 3 и Qt Test.
-`install_build_req.sh` устанавливает пакеты из репозиториев системы.
+Скрипт устанавливает зависимости сборки через APT. Нужны компилятор C++14,
+CMake ≥ 3.20, Qt ≥ 5.15, ncursesw, OpenSSL, Capstone и Boost; для тестов — Python 3 и Qt Test. /
+The dependency script uses APT. Building requires a C++14 compiler, CMake ≥ 3.20,
+Qt ≥ 5.15, ncursesw, OpenSSL, Capstone and Boost; tests use Python 3 and Qt Test.
 
-Для сервера без Qt:
+CLI/TUI не требуют Qt: для их отдельной сборки добавьте `--headless` к обеим командам. /
+CLI/TUI have no Qt dependency: add `--headless` to both commands to build them separately.
 
-```bash
-./install_build_req.sh --headless
-./build.sh --type Release --headless --test --package
-```
-
-`bin/<тип сборки>` содержит приложения, подкаталог `tests` — проверки.
-DEB находятся в `deb`. Настройки CMake сохраняются в каталоге сборки;
-вернуть интерфейс после `--headless` можно через `-DMYHEXEDITOR_BUILD_GUI=ON`.
-`--cli-only` отключает GUI и TUI. `--j N` задаёт число параллельных задач,
-`--tests OFF` отключает сборку тестов. `rebuild.sh` очищает только `build` и
-`bin` перед сборкой; ранее созданные DEB сохраняются в `deb`.
+## 4. Результаты сборки / Build output
 
 ```text
 bin/Release/
@@ -56,88 +64,31 @@ deb/
 └── myhexeditor-tui_v0.0.1.deb
 ```
 
-Имена DEB формирует CMake из `cmake/Version.cmake`; номер версии нужно менять
-только там. Пакеты создаются в Release. Каталоги `build`, `bin`, `deb` не
-включаются в Git.
+Версия и имена DEB задаются в [cmake/Version.cmake](cmake/Version.cmake). /
+The version and DEB filenames are defined in [cmake/Version.cmake](cmake/Version.cmake).
 
-## Установка
-
-```bash
-sudo apt install ./deb/myhexeditor_v0.0.1.deb
-sudo apt install ./deb/myhexeditor-cli_v0.0.1.deb
-sudo apt install ./deb/myhexeditor-tui_v0.0.1.deb
-```
-
-Пакеты независимы; Qt требуется только графическому приложению. Программы
-устанавливаются в `/opt/myhexeditor/bin`, команды доступны через `/usr/bin`.
-APT устанавливает зависимости из настроенных репозиториев Astra Linux.
-Удаление: `sudo apt purge myhexeditor myhexeditor-cli myhexeditor-tui`.
-Пользовательские настройки и аварийные сессии удалением пакетов не затрагиваются.
-
-## Использование
+## 5. Установка и запуск / Install and run
 
 ```bash
-bin/Release/myhexeditor firmware.bin
-bin/Release/myhexeditor-tui firmware.bin
-bin/Release/myhexeditor-cli find firmware.bin --hex 'DE AD ?? EF' --json
-bin/Release/myhexeditor-cli hash firmware.bin --algorithm sha256
-bin/Release/myhexeditor-cli patch firmware.bin --offset 0x100 --hex 'FF' --output patched.bin
+sudo apt install ./deb/myhexeditor_v0.0.1.deb \
+  ./deb/myhexeditor-tui_v0.0.1.deb ./deb/myhexeditor-cli_v0.0.1.deb
+
+myhexeditor file.bin
+myhexeditor-tui file.bin
+myhexeditor-cli hash file.bin --algorithm sha256
 ```
 
-В CLI изменение исходника требует `--in-place`; существующий выходной файл —
-`--force`. Адреса принимаются в десятичной форме или с префиксом `0x`.
-В TUI клавиша F1 открывает справку, Tab переключает HEX/ASCII, F6 сохраняет.
-F2 включает Mark с выделением обоих концов диапазона и зелёным курсором;
-Ctrl+S открывает слева таблицу интерпретации, Ctrl+T меняет LE/BE, Ctrl+U — знак чисел.
-Ctrl+B переключает 8/16/32 байта в строке по кругу, Ctrl+A переключает адреса HEX/DEC,
-Ctrl+F ищет ASCII-текст. В TUI файлы открываются только для чтения; F4 разрешает
-правку текущего документа. В GUI все документы, включая новые пустые, доступны только
-для чтения до включения красного флажка Edit mode; сохранение требует подтверждения.
-Tab/Shift+Tab переключают файлы, F6 переключает HEX/текст.
-Подробности: [руководство](doc/user_guide.md).
+Пакеты независимы; APT устанавливает их зависимости. Программы размещаются в
+`/opt/myhexeditor/bin`, команды доступны через `/usr/bin`. /
+Packages are independent; APT installs their dependencies. Executables are installed
+in `/opt/myhexeditor/bin`, with commands available through `/usr/bin`.
 
-## Большие файлы и сохранение
+GUI/TUI открывают файлы только для чтения: правка включается через **Edit mode** / **F4**.
+CLI изменяет исходник только с `--in-place`. /
+GUI/TUI open files read-only: enable editing with **Edit mode** / **F4**.
+The CLI changes the source file only with `--in-place`.
 
-64-битные смещения проверяются до арифметических операций. Тесты используют
-файлы размером >1 ГиБ, 100 ГиБ и 1 ТиБ; для 100 ГиБ и 1 ТиБ проверяются sparse-файлы.
-Открытие и локальная правка не требуют RAM пропорционально размеру файла.
-Полное хеширование/поиск читают весь выбранный диапазон; их время зависит от
-накопителя и объёма данных. Метаданные растут с числом правок и результатов.
+## 6. Документация / Documentation
 
-Сохранение создаёт временный файл рядом с назначением, выполняет `fsync`,
-атомарную замену и `fsync` каталога. Исходник сохраняется отдельной жёсткой
-ссылкой для Undo после Save. На диске нужно место для результата и сохраняемой
-истории. Отмена или ошибка до замены оставляет прежний файл. Обнаруженное внешнее
-изменение блокирует чтение/сохранение. Символические ссылки и чужие жёсткие
-ссылки требуют Save As.
-
-Контрольные точки находятся в `$XDG_STATE_HOME/myhexeditor` или
-`~/.local/state/myhexeditor`. GUI предлагает восстановление при запуске;
-TUI и CLI имеют `--recover` / `recover`. Восстанавливается последнее завершённое
-состояние, история Undo предыдущего процесса не восстанавливается.
-
-Границы первой версии и дальнейшие задачи описаны в
-[состоянии реализации](doc/development/implementation_status.md).
-Проверки и их ограничения — в [doc/testing.md](doc/testing.md),
-устройство ядра — в [doc/architecture.md](doc/architecture.md).
-
-## Оформление
-
-Файлы: `snake_case.hpp` / `snake_case.cpp`; классы: `PascalCase`; методы:
-`camelCase`; поля: завершающий `_`. Документация Doxygen — на русском.
-Форматирование задаёт `.clang-format`, общие текстовые настройки — `.editorconfig`.
-Правила Git находятся в `GIT_CONVENTIONS.md`.
-Проверка оформления: `tools/validation/check_format.sh` (clang-format 16).
-Отдельный `CODE_STYLE.md` не нужен: правила форматирования исполняются инструментом.
-
-Иконка создана встроенным image_gen; оригинал и запрос сохранены в
-`resources/icons/source`. Цвет надписи `hex` и рамки соответствует обычному
-зелёному Fly/Linux terminal (`#18B218`). `tools/icons/resize.py` воспроизводимо
-создаёт установочные PNG 16–512 пикселей; для него нужен Pillow.
-
-## Происхождение
-
-Новая реализация использует wxHexEditor как функциональный ориентир и поддерживает
-его XML TAG. Исходный код wxHexEditor и его графические ресурсы не копировались.
-Структура сборки и оформление ориентированы на соседний tpcsolution_114.
-Лицензия нового кода: GPL-3.0-or-later, полный текст в `LICENSE`.
+- [Руководство / User guide (RU)](doc/user_guide.md)
+- [Лицензия / License: GPL-3.0-or-later](LICENSE)
