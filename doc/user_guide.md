@@ -1,237 +1,145 @@
-# Руководство
+# Руководство / User guide
 
-## Графическое окно
+Адреса задаются десятичным числом или с префиксом `0x`. В GUI/TUI две HEX-цифры вводят один байт. /
+Offsets accept decimal numbers or the `0x` prefix. In GUI/TUI, two HEX digits enter one byte.
 
-Откройте файл через Ctrl+O или перетаскиванием. Новые файлы создаются Ctrl+N.
-Открытые файлы и новые пустые документы по умолчанию доступны только для чтения.
-Флажок **Edit mode** справа от «Перейти к адресу» разрешает правку и становится
-красным. У каждой вкладки свой режим; новые вкладки начинают работу в режиме только чтения.
-Выключение Edit mode сохраняет несохранённые изменения, блокируя дальнейшую правку и запись в исходник;
-можно снова включить правку или сохранить копию через «Сохранить как».
-Рядом находится флажок **Insert mode**: включён — вставка байтов со сдвигом
-последующих данных, выключен — перезапись. По умолчанию он выключен;
-состояние независимо для каждой вкладки. Выбор вставки сам по себе не разрешает правку.
+## 1. Графическое окно / GUI
 
-Две HEX-цифры вводят один байт и образуют один шаг Undo; первая цифра до ввода
-второй не меняет документ. F6 переключает ввод HEX/текст, Insert переключает
-вставку/перезапись, Delete удаляет выделение или байт. Ctrl+Z/Ctrl+Shift+Z —
-Undo/Redo. Клавиша Insert и флажок Insert mode синхронизированы.
+Файлы и новые документы открываются только для чтения. **Edit mode** разрешает правку
+текущей вкладки и становится красным. **Insert mode** включает вставку; выключенный флажок
+означает перезапись. Оба флажка по умолчанию выключены и независимы для каждой вкладки. /
+Files and new documents open read-only. **Edit mode** enables editing in the current tab
+and turns red. **Insert mode** enables insertion; an unchecked box means overwrite.
+Both boxes start unchecked and are independent for each tab.
 
-Tab и Shift+Tab циклически переключают файлы вправо и влево, когда фокус
-находится в редакторе или на полосе вкладок. В полях поиска и диалогах Tab
-перемещает фокус обычным способом. Курсор, выделение и прокрутка каждого файла
-сохраняются при переключении. Выделение мышью включает оба крайних байта
-в любом направлении; одиночный щелчок устанавливает курсор.
-
-Ctrl+S, кнопка и команда «Сохранить» запрашивают подтверждение с полным путём.
-По умолчанию выбрана отмена: она сохраняет правки в памяти редактора и не меняет
-исходник. Неизменённый файл не перезаписывается. При закрытии изменённого файла
-выбор «Сохранить» уже служит подтверждением. «Сохранить как» запрашивает путь
-и отдельно подтверждает перезапись существующего файла; в режиме только чтения
-нужно выбрать другой файл.
-
-Ctrl+G принимает точный адрес (DEC или `0xHEX`), Ctrl+L задаёт диапазон.
-Поиск доступен через Ctrl+F; F3/Shift+F3 переходят между совпадениями.
-HEX-шаблон допускает маску полубайтов: `DE A? ?? EF`. Текстовый поиск использует
-выбранную кодировку; игнорирование регистра распространяется на ASCII.
-«Заменить все» использует HEX-байты замены и один шаг Undo.
-
-Панели «Поиск и замена» и «Интерпретатор и дизассемблер» находятся слева.
-Интерпретатор показывает таблицу «Тип / Значение»: Binary, ASCII, числа
-8/16/32/64 бит, Float, Double и UnixTime 32/64. Переключатели «Без знака» и Little/Big Endian
-меняют интерпретацию. При выделении берутся первые байты от его начала
-(не более восьми), иначе — байты под курсором. Для недоступных типов
-появляется «—»; недостающие байты не дополняются нулями. Значение выбранной
-строки копируется через Ctrl+C или контекстное меню.
-
-UnixTime — целое число секунд с 1970-01-01 00:00:00 UTC: четыре байта для
-UnixTime 32, восемь — для UnixTime 64. Формат даты: `2024-01-01 00:00:00 UTC`.
-Часовой пояс и летнее время локальной машины не применяются. В знаковом режиме
-отрицательные значения обозначают даты до 1970 года. Поддерживаются годы
-0001–9999; за их пределами показано «Вне диапазона». Недостающие байты выделения
-не читаются за его границей: например, при выделении четырёх байтов UnixTime 64
-показывает «—».
-
-На соседней вкладке «Дизассемблер» показаны x86-64 инструкции возле курсора.
-Старая сохранённая раскладка автоматически переносит обе панели влево;
-последующие изменения расположения сохраняются при закрытии окна.
-Отдельные команды открывают сравнение с другим файлом,
-контрольные суммы и XOR-экспорт. Сравнение показывает второй вид рядом и
-синхронизирует курсор/прокрутку. Результаты поиска, сравнения и закладки открываются
-в таблице; переход к результату проверяет актуальность документа.
-
-Разметка TAG имеет исключённую правую границу внутри ядра, при обмене с
-wxHexEditor она переводится в его включённую границу. `file.bin.tags`
-подхватывается при открытии `file.bin`. «Применить шаблон» прибавляет адрес
-курсора к диапазонам TAG. Разметка сдвигается при редактировании и участвует
-в Undo/Redo данных. Сохраняйте её отдельной командой «Экспорт TAG»; сохранение
-бинарного файла само по себе не экспортирует пользовательский TAG-файл.
-
-Ctrl+C копирует HEX, Ctrl+Shift+C — форматированный дамп. Бинарный буфер
-больше 1 МиБ остаётся внутри приложения, чтобы не перегружать системный clipboard.
-Текст из других приложений кодируется в выбранной кодировке; недопустимые символы
-дают ошибку. UTF-8/UTF-16 отображаются в байтовой сетке, а не как текстовый редактор.
-
-Язык выбирается в меню «Настройки → Язык / Language» и применяется после перезапуска.
-Выбор хранится в `$XDG_CONFIG_HOME/myhexeditor/myhexeditor.conf` (по умолчанию
-`~/.config/myhexeditor/myhexeditor.conf`): ключ `language=ru` или `language=en`.
-При обновлении настройки из каталогов с прежним регистром имени подхватываются
-автоматически; уже выбранные новые значения имеют приоритет.
-
-## Терминал
-
-```bash
-myhexeditor-tui file.bin
-myhexeditor-tui -r first.bin second.bin
-```
-
-| Клавиши | Действие |
+| Клавиши / Keys | Действие / Action |
 | --- | --- |
-| Стрелки, PgUp/PgDn, Home/End | Навигация |
-| Tab, Insert, F4 | HEX/ASCII, вставка/перезапись, только чтение |
-| F6 | Сохранение |
-| F2 | Включить/выключить Mark: выделение с байтом под курсором |
-| F3, Ctrl+F | Задать HEX-поиск или поиск буквального ASCII-текста |
-| Ctrl+N / Shift+F3 | Следующее / предыдущее совпадение текущего поиска |
-| F5, Ctrl+L | Адрес, диапазон по началу и длине |
-| F7, F8 / Delete | Заполнение, удаление |
-| F9 / Ctrl+Z, Ctrl+Y | Undo, Redo |
-| Ctrl+O, Ctrl+F11/Ctrl+F12 | Открыть документ, следующий/предыдущий документ |
-| Ctrl+B | Переключить число байтов в строке по кругу: 8 → 16 → 32 → 8 |
-| Ctrl+A | Переключить отображение адресов HEX/DEC |
-| Ctrl+S / Ctrl+P | Показать/скрыть таблицу интерпретации слева |
-| Ctrl+T, Ctrl+U | LE/BE и signed/unsigned в интерпретаторе |
-| Ctrl+E, Ctrl+D | Экспорт, x86-64 |
-| Ctrl+K, Ctrl+G, `]` | Хеш, сравнение, следующее различие |
-| Escape | Отменить ввод или текущую операцию |
-| F1, F10 / Ctrl+Q | Справка, выход |
+| Ctrl+O, Ctrl+N | Открыть, создать / Open, new |
+| Tab, Shift+Tab | Следующая, предыдущая вкладка / Next, previous tab |
+| F6 | Переключить HEX/текст / Toggle HEX/text |
+| Insert, Delete | Вставка/перезапись, удаление / Insert/overwrite, delete |
+| Ctrl+Z, Ctrl+Shift+Z | Отмена, повтор / Undo, redo |
+| Ctrl+F, F3, Shift+F3 | Поиск, следующее, предыдущее совпадение / Search, next, previous match |
+| Ctrl+G, Ctrl+L | Перейти к адресу, выделить диапазон / Go to offset, select range |
+| Ctrl+C, Ctrl+Shift+C, Ctrl+V | Копировать HEX, копировать дамп, вставить / Copy HEX, copy dump, paste |
+| Ctrl+S, Ctrl+Shift+S | Сохранить, сохранить как / Save, save as |
 
-При выходе для каждого изменённого файла появляется вопрос
-`Save changes? (Y)es / (N)o / (C)ancel`. Достаточно одной клавиши без Enter:
-Y — сохранить и продолжить выход, N — выйти без сохранения этого файла,
-C или Escape — отменить выход и вернуться к редактированию. Принимаются
-строчные и прописные буквы; Enter также отменяет выход. Остальные клавиши
-не выбирают ответ. Если выход отменён, ещё не сохранённые правки остаются в редакторе.
+Tab переключает файлы при фокусе в редакторе или на вкладках; в полях ввода он перемещает фокус.
+Выделение мышью включает оба крайних байта независимо от направления. /
+Tab switches files when the editor or tab bar has focus; in input fields it moves focus.
+Mouse selection includes both endpoint bytes in either direction.
 
-Минимальная ширина терминала — 58 колонок. При 32 байтах в строке нужна
-высота от 11 строк, при 8 или 16 байтах — от 12 строк. Текстовый ввод TUI ограничен ASCII,
-интерфейс английский. Контрольная точка записывается после каждого завершённого изменения.
-При открытии файла, включая Ctrl+O и восстановление сессии, включён RO — только
-чтение. F4 явно разрешает правку текущего документа; режим каждого открытого
-документа независим и сохраняется при переключении Ctrl+F11/Ctrl+F12. Ключ `-r` остаётся
-совместимым с прежними командами, но для открытия только для чтения уже не нужен.
-RW означает чтение и запись и выделяется красным. Курсор показывает тёмные цифры
-на светло-сером фоне. OVR означает перезапись, INS — вставку; Insert переключает
-эти режимы. Имя файла, режим RO/RW, адрес и размер остаются сверху.
-Надпись `file N/M (Ctrl+F11/12)` показывает номер текущего документа и число открытых
-документов. Ctrl+F11 переключает на следующий документ, Ctrl+F12 — на предыдущий,
-с переходом через конец или начало списка. F11/F12 без Ctrl документы не переключают.
-Число байтов в строке указано явно: `8 bytes/row`, `16 bytes/row` или `32 bytes/row`.
-После него отображается позиция курсора, например `16 bytes/row | 50%`.
-Процент считается от адреса курсора относительно размера файла и округляется вниз:
-в начале — 0%, в позиции EOF — 100%. У пустого файла показывается 0%.
-Ширина строки и процент остаются видимыми даже в узком окне; при нехватке места
-предшествующая часть верхней строки сокращается с `...`.
-Заголовок колонок отделён линией от области данных. Под областью данных находится
-линия и постоянные подсказки:
+Сохранение исходника требует подтверждения; по умолчанию выбрана отмена.
+Для копии файла в режиме только чтения используйте «Сохранить как».
+Выключение **Edit mode** оставляет несохранённые правки в документе. /
+Saving the source requires confirmation, with Cancel selected by default.
+Use Save As to create a copy while read-only.
+Turning **Edit mode** off keeps unsaved edits in the document.
 
-```text
-Ctrl+A HEX/DEC | Ctrl+B width | Tab HEX/TXT  Ctrl+S Interpr | Search: F3 HEX / Ctrl+F ASCII
-```
+HEX-поиск принимает маски, например `DE A? ?? EF`. Текстовый поиск использует UTF-8;
+игнорирование регистра распространяется на ASCII. Сравнение, хеши и XOR-экспорт доступны в «Инструменты». /
+HEX search accepts masks such as `DE A? ?? EF`. Text search uses UTF-8;
+case-insensitive matching applies to ASCII. Comparison, hashes and XOR export are available under Tools.
 
-Если эта строка не помещается в ширину таблицы, подсказки занимают две строки:
+Файл `file.bin.tags` загружается вместе с `file.bin`; TAG wxHexEditor можно импортировать
+и применять как шаблон относительно курсора. Сохраняйте разметку командой «Экспорт TAG». /
+A `file.bin.tags` file loads alongside `file.bin`; wxHexEditor TAG files can be imported
+and applied as templates relative to the cursor. Save annotations with Export TAG.
 
-```text
-Ctrl+A HEX/DEC | Ctrl+B width | Tab HEX/TXT
-Ctrl+S Interpr | Search: F3 HEX / Ctrl+F ASCII
-```
+Язык выбирается в «Настройки → Язык / Language» и применяется после перезапуска.
+Настройки: `$XDG_CONFIG_HOME/myhexeditor/myhexeditor.conf`, по умолчанию
+`~/.config/myhexeditor/myhexeditor.conf`. /
+Choose the language under Settings → Язык / Language and restart the application.
+Settings: `$XDG_CONFIG_HOME/myhexeditor/myhexeditor.conf`, defaulting to
+`~/.config/myhexeditor/myhexeditor.conf`.
 
-Под подсказками выделена одна рабочая строка: ввод поиска, адреса или пути,
-результат поиска, сообщение, ошибка либо прогресс операции. Подсказки остаются
-видимыми при вводе и выполнении операций. Длинный ввод прокручивается внутри
-рабочей строки. Далее идут линия и две строки меню F1–F10. Изменение ширины окна
-или числа байтов в строке автоматически перестраивает этот блок и высоту области данных.
-Ctrl+B переключает ширину сразу и сохраняет содержимое рабочей строки без новых сообщений.
-
-Разделители и крайний правый `|` меню заканчиваются под последней позицией
-ASCII-колонки. При обычной ширине адреса блок занимает 51, 83 или 147 символов
-для 8, 16 или 32 байтов соответственно. Меню и нижние линии закреплены внизу
-окна; короткий файл оставляет свободное место внутри области данных. Последняя
-неполная строка файла не меняет ширину блока. Шрифт задаётся настройками терминала;
-интерфейс рассчитан на моноширинный шрифт.
-
-Ctrl+A переключает адреса в левой колонке и строке состояния между HEX и DEC.
-HEX-байты и ввод HEX/ASCII при этом не меняются. F5 принимает десятичный адрес
-либо адрес с префиксом `0x` при любом режиме отображения.
-
-Ctrl+F ищет буквальный ASCII-текст с учётом регистра: например, `4142` ищет
-четыре символа `4`, `1`, `4`, `2`. F3 принимает HEX-шаблон: `41 42` ищет
-байты `A`, `B`; допускаются маски `??`. Ctrl+N и Shift+F3 повторяют последний
-поиск вперёд и назад, переходя через конец или начало файла. Для байтов вне
-ASCII используйте HEX-поиск. Поиск работает и в режиме RO.
-Отмена или ошибка ввода нового запроса сохраняет предыдущий шаблон для повтора поиска.
-
-Ctrl+B переключает выбранное число байтов в строке по кругу: 8 → 16 → 32 → 8.
-Начальный выбор — 16, поэтому первое нажатие выбирает 32. Для 32 байтов нужна
-ширина от 148 колонок терминала;
-очень длинные десятичные адреса также учитываются при выборе ширины.
-Если выбранная ширина не помещается, число видимых байтов временно уменьшается
-и восстанавливается после расширения окна. Адрес курсора и данные не меняются;
-стрелки вверх/вниз и PgUp/PgDn учитывают текущее число байтов в строке.
-
-F2 включает Mark: исходный байт и байт под текущим курсором входят в выделение
-при движении в обе стороны, включая смену направления через исходный байт.
-Курсор и выделенные байты в HEX и ASCII становятся зелёными; текущий байт также
-подчёркнут. Повторное F2 или Escape снимает выделение. EOF не добавляет
-несуществующий байт. Ctrl+L задаёт точные начало и длину диапазона; длина 0
-снимает выделение. Экспорт, заполнение, удаление и правка используют тот же диапазон.
-
-Ctrl+S открывает и закрывает таблицу интерпретации слева от Offset. Ctrl+P
-служит вторым сочетанием для той же панели. Сохранение в TUI выполняется F6.
-Для панели нужен терминал от 100×24; при сужении или уменьшении высоты она временно
-скрывается и возвращается после увеличения окна. С панелью для 16 байтов нужна
-ширина от 126 колонок, для 32 — от 190; длинные DEC-адреса могут требовать больше места.
-
-Таблица содержит Binary, ASCII, целые 8/16/32/64 бит, Float (32), Double (64),
-UnixTime 32 и UnixTime 64. Ctrl+T переключает Little/Big Endian, Ctrl+U —
-знаковую/беззнаковую интерпретацию целых и UnixTime. По умолчанию выбраны LE и signed.
-При Mark используются первые восемь байтов выделенного диапазона, без Mark —
-до восьми байтов начиная с курсора. Значения обновляются при навигации и правке.
-Если байтов недостаточно, выводится `--`; недопустимая дата — `Out of range`.
-UnixTime — секунды с 1970-01-01 00:00:00 UTC, без местного часового пояса.
-Панель читает не более восьми байтов и доступна в RO.
-
-## CLI
+## 2. Терминал / TUI
 
 ```bash
-myhexeditor-cli info file.bin --json
-myhexeditor-cli dump file.bin --offset 0x100 --length 128
-myhexeditor-cli find file.bin --hex 'DE A? ?? EF' --json
-myhexeditor-cli find file.bin --text abc --backward --limit 10
-myhexeditor-cli compare first.bin second.bin --json
-myhexeditor-cli hash file.bin --algorithm crc32
-myhexeditor-cli interpret file.bin --offset 16 --big-endian
-myhexeditor-cli disassemble file.bin --offset 0x100 --length 256 --bits 64
-myhexeditor-cli patch file.bin --offset 0x100 --hex '00 FF' --output patched.bin
-myhexeditor-cli insert file.bin --offset 16 --input fragment.bin --output inserted.bin
-myhexeditor-cli delete file.bin --offset 16 --length 4 --output shorter.bin
-myhexeditor-cli fill file.bin --offset 16 --length 32 --hex 'AA 55' --output filled.bin
-myhexeditor-cli replace file.bin --text abc --with '41 42' --output replaced.bin
-myhexeditor-cli extract file.bin --offset 16 --length 32 --output fragment.bin
-myhexeditor-cli xor file.bin --hex 'AA' --output xor.bin
-myhexeditor-cli tags file.bin --input file.bin.tags --json
+myhexeditor-tui first.bin second.bin
 ```
 
-Для осознанной замены исходного файла используйте `--in-place` вместо `--output`.
-Одновременная передача этих параметров отклоняется. Текст в CLI — UTF-8.
-`--json` выдаёт NDJSON для команд, у которых есть структурированный результат.
-Коды завершения: 0 — успех, 1 — совпадений нет или найдены различия, 2 — ошибка,
-130 — отмена сигналом. `--` завершает разбор опций перед необычным именем файла.
-Ctrl+C прерывает потоковую операцию; до атомарной замены исходник сохраняется.
+Каждый файл открывается в RO. F4 включает RW, выделенный красным.
+OVR означает перезапись, INS — вставку. Текстовый ввод ограничен ASCII; нужен моноширинный шрифт. /
+Each file opens in RO mode. F4 enables RW, shown in red.
+OVR means overwrite and INS means insert. Text input is limited to ASCII; use a monospace font.
 
-## Восстановление
+| Клавиши / Keys | Действие / Action |
+| --- | --- |
+| Стрелки / Arrows, PgUp/PgDn, Home/End | Навигация / Navigate |
+| Tab, Insert, F4 | HEX/ASCII, вставка/перезапись, RO/RW / HEX/ASCII, insert/overwrite, RO/RW |
+| F2 | Включить/выключить выделение Mark / Toggle Mark selection |
+| F3, Ctrl+F | Поиск HEX, поиск буквального ASCII / HEX search, literal ASCII search |
+| Ctrl+N, Shift+F3 | Следующее, предыдущее совпадение / Next, previous match |
+| F5, Ctrl+L | Адрес, диапазон по началу и длине / Offset, range by start and length |
+| F6 | Сохранить / Save |
+| F7, F8/Delete | Заполнить, удалить / Fill, delete |
+| F9/Ctrl+Z, Ctrl+Y | Отмена, повтор / Undo, redo |
+| Ctrl+O | Открыть файл / Open file |
+| Ctrl+F11, Ctrl+F12 | Следующий, предыдущий файл / Next, previous file |
+| Ctrl+B | Цикл 8 → 16 → 32 → 8 байт в строке / Cycle 8 → 16 → 32 → 8 bytes per row |
+| Ctrl+A | Переключить адреса HEX/DEC / Toggle HEX/DEC offsets |
+| Ctrl+S/Ctrl+P | Показать/скрыть интерпретатор / Show/hide interpreter |
+| Ctrl+T, Ctrl+U | LE/BE, знаковые/беззнаковые значения / LE/BE, signed/unsigned values |
+| Ctrl+E, Ctrl+D | Экспорт, дизассемблер x86-64 / Export, x86-64 disassembler |
+| Ctrl+K, Ctrl+G, `]` | Хеш, сравнение, следующее различие / Hash, compare, next difference |
+| Escape | Отмена ввода, операции или Mark / Cancel input, operation or Mark |
+| F1, F10/Ctrl+Q | Справка, выход / Help, quit |
 
-GUI при запуске предлагает неактивные аварийные сессии. В терминале:
+Mark включает исходный байт и байт под курсором при движении в обе стороны; выделение зелёное.
+Поиск повторяется с переходом через конец файла. В узком окне число видимых байтов временно уменьшается.
+Интерпретатору нужно не менее 100×24 символов. /
+Mark includes the anchor and cursor bytes in either direction; selection is green.
+Repeated search wraps around the file. Narrow windows temporarily show fewer bytes per row.
+The interpreter requires at least 100×24 terminal cells.
+
+При выходе из изменённого файла достаточно одной клавиши без Enter:
+Y — сохранить, N — выйти без сохранения, C/Escape/Enter — отменить выход. Регистр букв не важен. /
+When quitting a modified file, press one key without Enter:
+Y saves, N quits without saving, and C/Escape/Enter cancels quitting. Letter case does not matter.
+
+## 3. Интерпретатор / Interpreter
+
+GUI и TUI показывают Binary, ASCII, целые 8/16/32/64 бит, Float, Double и UnixTime 32/64.
+Используются первые восемь байтов выделения либо байты под курсором; недостающие байты не дополняются.
+Порядок байтов и знак меняются переключателями GUI или Ctrl+T/Ctrl+U в TUI. /
+GUI and TUI show Binary, ASCII, 8/16/32/64-bit integers, Float, Double and UnixTime 32/64.
+They use the first eight selected bytes or bytes at the cursor; missing bytes are not padded.
+Change byte order and signedness with GUI controls or Ctrl+T/Ctrl+U in TUI.
+
+UnixTime — секунды с 1970-01-01 00:00:00 UTC. Местный часовой пояс не применяется.
+При нехватке байтов значение отсутствует; даты вне годов 0001–9999 помечаются как недопустимые. /
+UnixTime counts seconds since 1970-01-01 00:00:00 UTC. The local time zone is not applied.
+Values are unavailable when bytes are missing; dates outside years 0001–9999 are marked invalid.
+
+## 4. CLI
+
+```bash
+myhexeditor-cli --help
+myhexeditor-cli info file.bin --json
+myhexeditor-cli find file.bin --hex 'DE A? ?? EF' --json
+myhexeditor-cli compare first.bin second.bin --json
+myhexeditor-cli hash file.bin --algorithm sha256
+myhexeditor-cli patch file.bin --offset 0x100 --hex '00 FF' --output patched.bin
+myhexeditor-cli extract file.bin --offset 16 --length 32 --output fragment.bin
+```
+
+`--output` пишет результат в другой файл. Для замены исходника используйте `--in-place`;
+для перезаписи существующего вывода — `--force`. Ctrl+C отменяет длительную операцию. /
+`--output` writes to another file. Use `--in-place` to replace the source
+and `--force` to overwrite an existing output file. Ctrl+C cancels a long operation.
+
+`--json` выдаёт NDJSON для поддерживаемых команд. Коды выхода: 0 — успех,
+1 — совпадений нет или есть различия, 2 — ошибка, 130 — отмена сигналом. /
+`--json` emits NDJSON for supported commands. Exit codes: 0 means success,
+1 means no matches or files differ, 2 means error, and 130 means interrupted by a signal.
+
+## 5. Восстановление / Recovery
+
+Сессии находятся в `$XDG_STATE_HOME/myhexeditor`, по умолчанию — `~/.local/state/myhexeditor`.
+GUI предлагает восстановление при запуске; для CLI/TUI используйте: /
+Sessions are stored in `$XDG_STATE_HOME/myhexeditor`, defaulting to `~/.local/state/myhexeditor`.
+The GUI offers recovery at startup; for CLI/TUI use:
 
 ```bash
 myhexeditor-cli sessions
@@ -239,9 +147,14 @@ myhexeditor-cli recover /path/to/session-XXXXXX --output recovered.bin
 myhexeditor-tui --recover /path/to/session-XXXXXX
 ```
 
-Исходные файлы должны оставаться доступны и соответствовать отпечаткам сессии.
-Не удаляйте spool и скрытые `.myhexeditor-history-*`, пока сессия нужна для
-восстановления. Обычное закрытие удаляет временные данные. GUI создаёт контрольную
-точку через секунду после последней правки; резкое завершение может потерять
-последнюю секунду работы. Падение питания и восстановление носителя с ошибками
-требуют отдельного испытания на целевой системе.
+GUI создаёт контрольную точку через секунду после последней правки, TUI — после каждого завершённого изменения.
+Восстанавливается последняя контрольная точка без истории Undo предыдущего процесса. /
+The GUI checkpoints one second after the last edit; the TUI checkpoints each completed edit.
+Recovery restores the latest checkpoint without the previous process's undo history.
+
+Файлы-источники должны оставаться доступны и соответствовать контрольной точке. Сохраняйте файлы сессии
+и скрытые `.myhexeditor-history-*`, пока нужно восстановление; обычное закрытие очищает сессию.
+Для сохранения нужно место на диске под результат и удерживаемую историю. /
+Source files must remain accessible and match the checkpoint. Keep session files
+and hidden `.myhexeditor-history-*` files while recovery is needed; normal closing clears the session.
+Saving requires disk space for the result and retained history.

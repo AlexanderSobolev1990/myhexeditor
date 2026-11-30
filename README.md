@@ -90,5 +90,5 @@ The CLI changes the source file only with `--in-place`.
 
 ## 6. Документация / Documentation
 
-- [Руководство / User guide (RU)](doc/user_guide.md)
-- [Лицензия / License: GPL-3.0-or-later](LICENSE)
+- [Руководство / User guide](doc/user_guide.md)
+
