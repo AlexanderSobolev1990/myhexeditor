@@ -9,7 +9,7 @@
 
 | Интерфейс | Программа | Возможности |
 | --- | --- | --- |
-| GUI | `myHexEditor` / установленная команда `myhexeditor` | Вкладки, HEX и текст, Undo/Redo, поиск и замена, сравнение, TAG, анализ |
+| GUI | `myhexeditor` | Вкладки, HEX и текст, Undo/Redo, поиск и замена, сравнение, TAG, анализ |
 | CLI | `myhexeditor-cli` | Потоковые команды для сценариев и SSH, NDJSON, явное разрешение изменения исходника |
 | TUI | `myhexeditor-tui` | Интерактивное редактирование в терминале, навигация, поиск, выделение, анализ, Undo/Redo |
 
@@ -46,7 +46,7 @@ DEB находятся в `deb`. Настройки CMake сохраняются
 
 ```text
 bin/Release/
-├── myHexEditor
+├── myhexeditor
 ├── myhexeditor-cli
 ├── myhexeditor-tui
 └── tests/{test_core,test_io,test_analysis,test_large_files,test_gui}
@@ -77,7 +77,7 @@ APT устанавливает зависимости из настроенны�
 ## Использование
 
 ```bash
-bin/Release/myHexEditor firmware.bin
+bin/Release/myhexeditor firmware.bin
 bin/Release/myhexeditor-tui firmware.bin
 bin/Release/myhexeditor-cli find firmware.bin --hex 'DE AD ?? EF' --json
 bin/Release/myhexeditor-cli hash firmware.bin --algorithm sha256

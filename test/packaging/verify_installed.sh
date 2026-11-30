@@ -14,8 +14,9 @@ test "$(printf abc | sha256sum | cut -d' ' -f1)" = "$(printf abc > /tmp/check.bi
 apt-get install --no-install-recommends -y "$packages_dir"/myhexeditor-tui_v*.deb "$packages_dir"/myhexeditor_v*.deb
 for command in myhexeditor myhexeditor-cli myhexeditor-tui; do
     "$command" --version
-    test "$(readlink "/usr/bin/$command")" = "/opt/myHexEditor/bin/$(test "$command" = myhexeditor && printf myHexEditor || printf '%s' "$command")"
+    test "$(readlink "/usr/bin/$command")" = "/opt/myHexEditor/bin/$command"
 done
+test ! -e /opt/myHexEditor/bin/myHexEditor
 test -f /usr/share/applications/myhexeditor.desktop
 test -f /usr/share/icons/hicolor/48x48/apps/myhexeditor.png
 if ldd /usr/bin/myhexeditor-cli /usr/bin/myhexeditor-tui | grep -q 'libQt'; then exit 1; fi
@@ -27,7 +28,7 @@ test "$result" = 124
 dpkg --verify myhexeditor myhexeditor-cli myhexeditor-tui
 apt-get install --reinstall --no-install-recommends -y "$packages_dir"/myhexeditor-cli_v*.deb "$packages_dir"/myhexeditor-tui_v*.deb "$packages_dir"/myhexeditor_v*.deb
 apt-get purge -y myhexeditor myhexeditor-cli myhexeditor-tui
-test ! -e /opt/myHexEditor/bin/myHexEditor
+test ! -e /opt/myHexEditor/bin/myhexeditor
 test ! -L /usr/bin/myhexeditor
 test ! -e /usr/share/applications/myhexeditor.desktop
 printf 'Clean install, dependency resolution, reinstall and purge passed\n'
