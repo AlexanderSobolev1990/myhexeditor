@@ -75,6 +75,52 @@ private slots:
     {
         QSettings().clear();
     }
+    void newDocumentsStartReadOnly()
+    {
+        MainWindow window;
+        window.show();
+        auto *edit = window.findChild<QCheckBox *>("editMode");
+        auto *readOnly = window.findChild<QAction *>("actionReadOnly");
+        auto *create = window.findChild<QAction *>("actionNew");
+        auto *close = window.findChild<QAction *>("actionClose");
+        auto *tabs = window.findChild<QTabWidget *>("documentTabs");
+        QVERIFY(edit && readOnly && create && close && tabs);
+        auto *first = window.currentView();
+        QCOMPARE(window.windowTitle(), QString("myhexeditor"));
+        QVERIFY(first->readOnly());
+        QVERIFY(!edit->isChecked());
+        QVERIFY(readOnly->isChecked());
+        QTest::keyClicks(first, "FF");
+        QVERIFY(!first->document()->dirty());
+        QCOMPARE(first->snapshot().size(), Offset(0));
+        QTest::mouseClick(edit, Qt::LeftButton);
+        QVERIFY(!first->readOnly());
+        QTest::keyClicks(first, "A5");
+        QVERIFY(first->snapshot().read(0, 1) == Bytes({0xa5}));
+        create->trigger();
+        auto *second = window.currentView();
+        QCOMPARE(tabs->count(), 2);
+        QVERIFY(second->readOnly());
+        QVERIFY(!edit->isChecked());
+        QVERIFY(readOnly->isChecked());
+        QTest::keyClick(second, Qt::Key_Tab);
+        QCOMPARE(window.currentView(), first);
+        QVERIFY(edit->isChecked());
+        QTest::keyClick(first, Qt::Key_Tab, Qt::ShiftModifier);
+        QCOMPARE(window.currentView(), second);
+        QVERIFY(!edit->isChecked());
+        close->trigger();
+        QCOMPARE(window.currentView(), first);
+        first->undo();
+        QVERIFY(!first->document()->dirty());
+        close->trigger();
+        QCOMPARE(tabs->count(), 1);
+        QVERIFY(window.currentView()->readOnly());
+        QVERIFY(!edit->isChecked());
+        QVERIFY(readOnly->isChecked());
+        QCOMPARE(window.windowTitle(), QString("myhexeditor"));
+        QVERIFY(window.close());
+    }
     void analysisPanelsStartOnTheLeft()
     {
         MainWindow window;
@@ -121,6 +167,7 @@ private slots:
         QCOMPARE(table->columnCount(), 2);
         QCOMPARE(table->editTriggers(), QAbstractItemView::EditTriggers(QAbstractItemView::NoEditTriggers));
         auto *view = window.currentView();
+        view->setReadOnly(false);
         view->edit(0, 0, {0x80, 0x00, 0x00, 0x3f, 0x90, 0xc3, 0xff, 0xff});
         view->setCursor(0);
         QCOMPARE(table->item(0, 1)->text(), QString("10000000"));
@@ -168,6 +215,7 @@ private slots:
         auto *positive = window.findChild<QCheckBox *>("interpreterUnsigned");
         QVERIFY(table && endian && positive);
         auto *view = window.currentView();
+        view->setReadOnly(false);
         view->edit(0, 0, {0xff, 0, 0, 0, 0, 1, 0, 0, 0, 0x77});
         view->select(1, 4);
         QCOMPARE(table->item(8, 1)->text(), QString("1970-01-01 00:00:00 UTC"));
@@ -201,6 +249,7 @@ private slots:
     {
         auto document = std::make_shared<Document>();
         HexView view(document);
+        view.setReadOnly(false);
         view.resize(900, 400);
         view.show();
         view.setFocus();
@@ -229,6 +278,7 @@ private slots:
     {
         auto document = std::make_shared<Document>();
         HexView view(document);
+        view.setReadOnly(false);
         view.show();
         view.setFocus();
         view.setEncoding("Windows-1251");
@@ -447,7 +497,7 @@ private slots:
     void tabsAndEditModeAreIndependent()
     {
         QTemporaryDir directory;
-        const auto firstPath = directory.filePath("first.bin"), secondPath = directory.filePath("second.bin");
+        const auto firstPath = directory.filePath("MixedCase.BIN"), secondPath = directory.filePath("second.bin");
         for( const auto &path : {firstPath, secondPath} ) {
             QFile file(path);
             QVERIFY(file.open(QIODevice::WriteOnly));
@@ -456,6 +506,7 @@ private slots:
         MainWindow window;
         window.openPath(firstPath);
         window.show();
+        QCOMPARE(window.windowTitle(), QString::fromUtf8("MixedCase.BIN — myhexeditor"));
         auto *first = window.currentView();
         auto *edit = window.findChild<QCheckBox *>("editMode");
         auto *readOnly = window.findChild<QAction *>("actionReadOnly");
@@ -642,6 +693,7 @@ private slots:
         MainWindow window;
         window.show();
         auto *view = window.currentView();
+        view->setReadOnly(false);
         view->edit(0, 0, {0x41});
         QTimer::singleShot(0, [] {
             auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());

@@ -8,7 +8,8 @@ myhexeditor \- graphical binary editor
 .SH DESCRIPTION
 Inspect and edit binary files with 64-bit offsets, hexadecimal and text columns,
 undo history, search, checksums and file comparison. Qt is used only by the GUI.
-Existing files open read-only. The Edit mode checkbox enables editing separately
+All documents, including new empty documents, start read-only.
+The Edit mode checkbox enables editing separately
 for each tab and turns red when checked. Tab and Shift+Tab cycle through files
 from the editor or tab bar; F6 switches hexadecimal/text input.
 Saving changes asks for confirmation; Cancel is the default. Save As confirms

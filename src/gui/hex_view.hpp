@@ -98,7 +98,7 @@ private:
     QPoint mousePoint_;
     std::uint64_t revision_ = 0;
     int columns_ = 16, pending_ = -1;
-    bool readOnly_ = false, insert_ = false, text_ = false, busy_ = false, decimal_ = false;
+    bool readOnly_ = true, insert_ = false, text_ = false, busy_ = false, decimal_ = false;
     bool mousePressed_ = false, mouseSelecting_ = false;
     QByteArray encoding_ = "ISO-8859-1";
     struct AnnotationState

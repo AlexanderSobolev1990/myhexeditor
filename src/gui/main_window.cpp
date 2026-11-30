@@ -620,7 +620,6 @@ void MainWindow::addDocument(std::shared_ptr<Document> document)
         view->setFont(settings.value("font").value<QFont>());
     }
     view->setEncoding(encoding_->currentText().toLatin1());
-    view->setReadOnly(!view->document()->path().empty());
     tabs_->addTab(view, text("Без имени", "Untitled"));
     tabs_->setCurrentWidget(view);
     connect(view, &HexView::changed, this, [this, view] {
@@ -718,7 +717,7 @@ void MainWindow::refresh()
     setWindowTitle((view && !view->document()->path().empty()
                         ? QFileInfo(QString::fromStdString(view->document()->path())).fileName() + " — "
                         : QString()) +
-                   "myHexEditor");
+                   "myhexeditor");
     if( readOnlyAction_ && view ) {
         QSignalBlocker block(readOnlyAction_);
         readOnlyAction_->setChecked(view->readOnly());
