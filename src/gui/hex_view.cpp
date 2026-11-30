@@ -119,6 +119,7 @@ void HexView::setInsertMode(bool value)
     insert_ = value;
     pending_ = -1;
     emit cursorMoved();
+    emit insertModeChanged(value);
 }
 void HexView::setColumns(int value)
 {

@@ -58,6 +58,7 @@ signals:
     void changed();
     void cursorMoved();
     void readOnlyChanged(bool value);
+    void insertModeChanged(bool value);
     void tabRequested(int direction);
     void problem(const QString &message);
     void copyRequested();

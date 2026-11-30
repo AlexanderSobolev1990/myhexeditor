@@ -102,12 +102,11 @@ private:
     ResultModel *resultModel_ = nullptr;
     QLineEdit *pattern_ = nullptr, *replacement_ = nullptr;
     QComboBox *searchType_ = nullptr, *encoding_ = nullptr;
-    QCheckBox *ignoreCase_ = nullptr, *editMode_ = nullptr;
+    QCheckBox *ignoreCase_ = nullptr, *editMode_ = nullptr, *insertMode_ = nullptr;
     QLabel *status_ = nullptr;
     QProgressBar *progress_ = nullptr;
     QPushButton *cancel_ = nullptr;
     QTimer *jobTimer_ = nullptr, *checkpointTimer_ = nullptr;
-    QAction *readOnlyAction_ = nullptr, *insertAction_ = nullptr;
     std::vector<QAction *> actions_;
     std::future<JobResult> future_;
     std::function<void(JobResult)> finish_;

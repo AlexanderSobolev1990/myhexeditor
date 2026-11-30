@@ -374,12 +374,22 @@ void MainWindow::buildMenus()
 
     editMode_ = new QCheckBox("Edit mode", toolbar);
     editMode_->setObjectName("editMode");
-    editMode_->setStyleSheet("QCheckBox:checked { color: #d02020; }");
     editMode_->setToolTip(text("Разрешить изменение текущего документа", "Allow editing the current document"));
     toolbar->addWidget(editMode_);
     connect(editMode_, &QCheckBox::toggled, this, [this](bool checked) {
         if( currentView() && !busy_ ) {
             currentView()->setReadOnly(!checked);
+        }
+    });
+    insertMode_ = new QCheckBox("Insert mode", toolbar);
+    insertMode_->setObjectName("insertMode");
+    insertMode_->setToolTip(
+        text("Включено — вставка, выключено — перезапись. Клавиша Insert переключает режим при правке.",
+             "Checked: insert; unchecked: overwrite. The Insert key toggles the mode while editing."));
+    toolbar->addWidget(insertMode_);
+    connect(insertMode_, &QCheckBox::toggled, this, [this](bool checked) {
+        if( currentView() && !busy_ ) {
+            currentView()->setInsertMode(checked);
         }
     });
 
@@ -449,18 +459,6 @@ void MainWindow::buildMenus()
             },
             [this](JobResult) { statusBar()->showMessage(text("Экспорт завершён", "Export complete"), 5000); });
     });
-    readOnlyAction_ = add(tools, "Только чтение", "Read only", "actionReadOnly", {}, [this] {
-        if( currentView() ) {
-            currentView()->setReadOnly(readOnlyAction_->isChecked());
-        }
-    });
-    readOnlyAction_->setCheckable(true);
-    insertAction_ = add(tools, "Режим вставки", "Insert mode", "actionInsertMode", {}, [this] {
-        if( currentView() ) {
-            currentView()->setInsertMode(insertAction_->isChecked());
-        }
-    });
-    insertAction_->setCheckable(true);
     tools->addSeparator();
     add(tools, "Добавить закладку…", "Add annotation…", "actionAnnotation", QKeySequence("Ctrl+B"),
         [this] { addAnnotation(); });
@@ -632,6 +630,7 @@ void MainWindow::addDocument(std::shared_ptr<Document> document)
     });
     connect(view, &HexView::cursorMoved, this, [this] { updateDetails(); });
     connect(view, &HexView::readOnlyChanged, this, [this] { refresh(); });
+    connect(view, &HexView::insertModeChanged, this, [this] { refresh(); });
     connect(view, &HexView::tabRequested, this, &MainWindow::switchTab);
     connect(view, &HexView::problem, this,
             [this](const QString &message) { QMessageBox::warning(this, "myhexeditor", message); });
@@ -718,18 +717,19 @@ void MainWindow::refresh()
                         ? QFileInfo(QString::fromStdString(view->document()->path())).fileName() + " — "
                         : QString()) +
                    "myhexeditor");
-    if( readOnlyAction_ && view ) {
-        QSignalBlocker block(readOnlyAction_);
-        readOnlyAction_->setChecked(view->readOnly());
-    }
     if( editMode_ ) {
         const QSignalBlocker block(editMode_);
         editMode_->setChecked(view && !view->readOnly());
+        const auto style = editMode_->isChecked() ? QString("QCheckBox { color: #d02020; }") : QString();
+        if( editMode_->styleSheet() != style ) {
+            editMode_->setStyleSheet(style);
+        }
         editMode_->setEnabled(view && !busy_);
     }
-    if( insertAction_ && view ) {
-        QSignalBlocker block(insertAction_);
-        insertAction_->setChecked(view->insertMode());
+    if( insertMode_ ) {
+        const QSignalBlocker block(insertMode_);
+        insertMode_->setChecked(view && view->insertMode());
+        insertMode_->setEnabled(view && !busy_);
     }
     updateDetails();
 }
@@ -1503,6 +1503,7 @@ void MainWindow::setBusy(bool value)
     cancel_->setVisible(value);
     tabs_->tabBar()->setEnabled(!value);
     editMode_->setEnabled(!value && currentView());
+    insertMode_->setEnabled(!value && currentView());
     for( auto *item : actions_ ) {
         item->setEnabled(!value);
     }

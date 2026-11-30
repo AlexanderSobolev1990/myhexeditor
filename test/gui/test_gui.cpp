@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -120,21 +121,21 @@ private slots:
         MainWindow window;
         window.show();
         auto *edit = window.findChild<QCheckBox *>("editMode");
-        auto *readOnly = window.findChild<QAction *>("actionReadOnly");
         auto *create = window.findChild<QAction *>("actionNew");
         auto *close = window.findChild<QAction *>("actionClose");
         auto *tabs = window.findChild<QTabWidget *>("documentTabs");
-        QVERIFY(edit && readOnly && create && close && tabs);
+        QVERIFY(edit && create && close && tabs);
         auto *first = window.currentView();
         QCOMPARE(window.windowTitle(), QString("myhexeditor"));
         QVERIFY(first->readOnly());
         QVERIFY(!edit->isChecked());
-        QVERIFY(readOnly->isChecked());
+        QVERIFY(edit->styleSheet().isEmpty());
         QTest::keyClicks(first, "FF");
         QVERIFY(!first->document()->dirty());
         QCOMPARE(first->snapshot().size(), Offset(0));
         QTest::mouseClick(edit, Qt::LeftButton);
         QVERIFY(!first->readOnly());
+        QVERIFY(edit->styleSheet().contains("#d02020"));
         QTest::keyClicks(first, "A5");
         QVERIFY(first->snapshot().read(0, 1) == Bytes({0xa5}));
         create->trigger();
@@ -142,10 +143,11 @@ private slots:
         QCOMPARE(tabs->count(), 2);
         QVERIFY(second->readOnly());
         QVERIFY(!edit->isChecked());
-        QVERIFY(readOnly->isChecked());
+        QVERIFY(edit->styleSheet().isEmpty());
         QTest::keyClick(second, Qt::Key_Tab);
         QCOMPARE(window.currentView(), first);
         QVERIFY(edit->isChecked());
+        QVERIFY(edit->styleSheet().contains("#d02020"));
         QTest::keyClick(first, Qt::Key_Tab, Qt::ShiftModifier);
         QCOMPARE(window.currentView(), second);
         QVERIFY(!edit->isChecked());
@@ -157,7 +159,6 @@ private slots:
         QCOMPARE(tabs->count(), 1);
         QVERIFY(window.currentView()->readOnly());
         QVERIFY(!edit->isChecked());
-        QVERIFY(readOnly->isChecked());
         QCOMPARE(window.windowTitle(), QString("myhexeditor"));
         QVERIFY(window.close());
     }
@@ -549,15 +550,13 @@ private slots:
         QCOMPARE(window.windowTitle(), QString::fromUtf8("MixedCase.BIN — myhexeditor"));
         auto *first = window.currentView();
         auto *edit = window.findChild<QCheckBox *>("editMode");
-        auto *readOnly = window.findChild<QAction *>("actionReadOnly");
         auto *tabs = window.findChild<QTabWidget *>("documentTabs");
-        QVERIFY(edit && readOnly && tabs);
+        QVERIFY(edit && tabs);
         QCOMPARE(edit->text(), QString("Edit mode"));
         QVERIFY(first->readOnly());
         QVERIFY(!edit->isChecked());
         QTest::mouseClick(edit, Qt::LeftButton);
         QVERIFY(!first->readOnly());
-        QVERIFY(!readOnly->isChecked());
         first->select(2, 3);
         window.openPath(secondPath);
         auto *second = window.currentView();
@@ -582,12 +581,87 @@ private slots:
         pattern->setFocus();
         QTest::keyClick(pattern, Qt::Key_Tab);
         QCOMPARE(window.currentView(), first);
-        readOnly->trigger();
+        QTest::mouseClick(edit, Qt::LeftButton);
         QVERIFY(first->readOnly());
         QVERIFY(!edit->isChecked());
         auto *toolbar = window.findChild<QToolBar *>("mainToolbar");
         auto *go = toolbar->widgetForAction(window.findChild<QAction *>("actionGoto"));
         QVERIFY(go->geometry().right() < edit->geometry().left());
+        QVERIFY(window.close());
+    }
+    void insertModeTracksTabsKeyboardAndByteEdits()
+    {
+        QTemporaryDir directory;
+        const auto firstPath = directory.filePath("first.bin"), secondPath = directory.filePath("second.bin");
+        for( const auto &path : {firstPath, secondPath} ) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write("abcd"), qint64(4));
+        }
+        MainWindow window;
+        window.openPath(firstPath);
+        window.show();
+        auto *first = window.currentView();
+        auto *edit = window.findChild<QCheckBox *>("editMode");
+        auto *insert = window.findChild<QCheckBox *>("insertMode");
+        auto *tabs = window.findChild<QTabWidget *>("documentTabs");
+        auto *status = window.findChild<QLabel *>("documentStatus");
+        QVERIFY(edit && insert && tabs && status);
+        QVERIFY(!window.findChild<QAction *>("actionReadOnly"));
+        QVERIFY(!window.findChild<QAction *>("actionInsertMode"));
+        QCOMPARE(insert->text(), QString("Insert mode"));
+        QVERIFY(edit->isVisible());
+        QVERIFY(insert->isVisible());
+        QVERIFY(edit->geometry().right() < insert->geometry().left());
+        QVERIFY(!insert->isChecked());
+        QVERIFY(!first->insertMode());
+        QTest::mouseClick(insert, Qt::LeftButton);
+        QVERIFY(first->insertMode());
+        QVERIFY(first->readOnly());
+        QTest::keyClicks(first, "FF");
+        QVERIFY(!first->document()->dirty());
+        QTest::mouseClick(edit, Qt::LeftButton);
+        first->setCursor(1);
+        QTest::keyClicks(first, "A5");
+        QVERIFY(first->snapshot().read(0, 5) == Bytes({'a', 0xa5, 'b', 'c', 'd'}));
+        first->undo();
+        QVERIFY(!first->document()->dirty());
+        first->setCursor(1);
+        QTest::keyClick(first, Qt::Key_Insert);
+        QVERIFY(!first->insertMode());
+        QVERIFY(!insert->isChecked());
+        QVERIFY(status->text().contains("OVR"));
+        QTest::keyClicks(first, "FF");
+        QCOMPARE(first->snapshot().size(), Offset(4));
+        QVERIFY(first->snapshot().read(0, 4) == Bytes({'a', 0xff, 'c', 'd'}));
+        first->undo();
+        QVERIFY(!first->document()->dirty());
+        QTest::keyClick(first, Qt::Key_Insert);
+        QVERIFY(insert->isChecked());
+        QVERIFY(status->text().contains("INS"));
+        window.openPath(secondPath);
+        auto *second = window.currentView();
+        QVERIFY(second->readOnly());
+        QVERIFY(!second->insertMode());
+        QVERIFY(!insert->isChecked());
+        QTest::mouseClick(edit, Qt::LeftButton);
+        QTest::keyClick(second, Qt::Key_Insert);
+        QVERIFY(insert->isChecked());
+        QTest::mouseClick(insert, Qt::LeftButton);
+        QVERIFY(!second->insertMode());
+        tabs->setCurrentWidget(first);
+        QVERIFY(insert->isChecked());
+        first->setInsertMode(false);
+        QVERIFY(!insert->isChecked());
+        tabs->setCurrentWidget(second);
+        first->setInsertMode(true);
+        QVERIFY(!insert->isChecked());
+        QVERIFY(!second->insertMode());
+        tabs->setCurrentWidget(first);
+        QVERIFY(insert->isChecked());
+        QTest::mouseClick(edit, Qt::LeftButton);
+        QVERIFY(first->readOnly());
+        QVERIFY(insert->isChecked());
         QVERIFY(window.close());
     }
     void cancelSaveKeepsFileAndEdits()
@@ -631,7 +705,12 @@ private slots:
         QCOMPARE(view->snapshot().read(0, 1).front(), std::uint8_t(0xff));
         confirmSave(window);
         window.findChild<QAction *>("actionSave")->trigger();
+        auto *insert = window.findChild<QCheckBox *>("insertMode");
+        QVERIFY(insert);
+        QVERIFY(window.busy());
+        QVERIFY(!insert->isEnabled());
         QTRY_VERIFY_WITH_TIMEOUT(!window.busy(), 10000);
+        QVERIFY(insert->isEnabled());
         QVERIFY(!view->document()->dirty());
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), QByteArray::fromHex("ff626364"));
