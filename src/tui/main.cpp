@@ -343,12 +343,32 @@ public:
         if( !doc().dirty() ) {
             return true;
         }
-        const auto answer = prompt("Unsaved changes: save / discard / cancel? ");
-        if( answer == "save" || answer == "s" ) {
-            save();
-            return true;
+        for( ;; ) {
+            draw();
+            const auto view = layout();
+            if( view.valid ) {
+                writeStatus("Save changes? (Y)es / (N)o / (C)ancel");
+            }
+            refresh();
+            const int key = getch();
+            if( key == 27 || interrupted ) {
+                throw Cancelled();
+            }
+            if( !view.valid ) {
+                continue;
+            }
+            if( key == 'y' || key == 'Y' ) {
+                save();
+                return true;
+            }
+            if( key == 'n' || key == 'N' ) {
+                return true;
+            }
+            if( key == 'c' || key == 'C' || key == '\n' || key == '\r' ) {
+                message = "Cancelled";
+                return false;
+            }
         }
-        return answer == "discard" || answer == "d";
     }
     void page(const std::string &content)
     {

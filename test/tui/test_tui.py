@@ -45,6 +45,9 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
     edits_path = Path(directory) / "selection-edits.bin"
     edits_data = bytes(range(16))
     edits_path.write_bytes(edits_data)
+    close_paths = [Path(directory) / name for name in ("save-lower.bin", "save-upper.bin", "discard.bin")]
+    for close_path in close_paths:
+        close_path.write_bytes(b"abcd")
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
     env = dict(os.environ, TERM="xterm-256color", XDG_STATE_HOME=directory)
@@ -589,7 +592,54 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         wait_screen(lambda: screen.line(4)[21:29] == "01 02 03")
         os.write(master, b"\x1b[17~")
         wait_screen(lambda: screen.line(screen.rows - 4).startswith("Saved") and edits_path.read_bytes() == edits_data)
-        os.write(master, b"\x11")  # Ctrl+Q
+        for close_path in close_paths:
+            open_file(close_path)
+            os.write(master, b"\x1bOSFF")  # F4: RW, then change one byte without saving.
+            wait_screen(lambda: screen.line(1).startswith("RW ") and "*" in screen.line(0))
+            assert close_path.read_bytes() == b"abcd"
+
+        question = "Save changes? (Y)es / (N)o / (C)ancel"
+
+        def wait_close_question(path):
+            # Narrow terminals clip the filename suffix; the fixture stem remains visible and unique.
+            wait_screen(lambda: path.stem in screen.line(0) and screen.line(screen.rows - 4).rstrip() == question)
+            check_layout(16 if screen.columns >= 100 else 8)
+            assert process.poll() is None
+
+        for cancel_key in (b"\r", b"c", b"C", b"\x1b"):
+            os.write(master, b"\x11")  # Ctrl+Q: the first modified document is shown.
+            wait_close_question(close_paths[0])
+            os.write(master, cancel_key)  # One key, without Enter; Enter itself safely cancels.
+            wait_screen(lambda: screen.line(screen.rows - 4).startswith("Cancelled"))
+            assert "*" in screen.line(0) and process.poll() is None
+            assert all(path.read_bytes() == b"abcd" for path in close_paths)
+
+        os.write(master, b"\x11")
+        wait_close_question(close_paths[0])
+        os.write(master, b"x\x1bOC")  # Unknown keys and arrows do not choose an answer.
+        time.sleep(.1)
+        while select.select([master], [], [], 0)[0]:
+            read_output()
+        assert screen.line(screen.rows - 4).rstrip() == question
+        resize(58)
+        wait_close_question(close_paths[0])
+        resize(100)
+        wait_close_question(close_paths[0])
+        os.write(master, b"N")  # Uppercase No immediately advances without writing the first document.
+        wait_close_question(close_paths[1])
+        assert close_paths[0].read_bytes() == b"abcd"
+        os.write(master, b"c")
+        wait_screen(lambda: screen.line(screen.rows - 4).startswith("Cancelled"))
+
+        os.write(master, b"\x11")
+        wait_close_question(close_paths[0])
+        os.write(master, b"y")  # Lowercase Yes saves without Enter; cancellation kept the edit in memory.
+        wait_close_question(close_paths[1])
+        assert close_paths[0].read_bytes() == b"\xffbcd"
+        os.write(master, b"Y")
+        wait_close_question(close_paths[2])
+        assert close_paths[1].read_bytes() == b"\xffbcd"
+        os.write(master, b"n")  # Lowercase No discards the remaining edit and exits without Enter.
         assert process.wait(timeout=8) == 0
         expected = bytearray(initial)
         expected[8], expected[16], expected[32] = ord("A"), ord("D"), ord("C")
@@ -598,6 +648,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         assert large.stat().st_size == 2 * 1024**3
         assert huge.stat().st_size == 1024**4
         assert edits_path.read_bytes() == edits_data
+        assert close_paths[2].read_bytes() == b"abcd"
     finally:
         if process.poll() is None:
             process.kill()

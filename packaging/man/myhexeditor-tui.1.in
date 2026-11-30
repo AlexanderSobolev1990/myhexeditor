@@ -69,8 +69,11 @@ smaller terminals and returns after resizing. With the panel, 16-byte rows need
 126 columns and 32-byte rows need 190, subject to decimal offset width.
 .SH RECOVERY
 .B myhexeditor-tui --recover SESSION_DIRECTORY
-restores the latest durable checkpoint. Unsaved changes require an explicit
-save or discard choice before normal exit.
+restores the latest durable checkpoint. Before normal exit, each modified file
+asks Save changes? (Y)es / (N)o / (C)ancel. Press a single key without Enter:
+Y saves, N exits without saving that file, and C or Escape cancels exit.
+Both letter cases are accepted. Enter also cancels; other keys are ignored.
+Cancelling exit keeps any remaining unsaved edits in the editor.
 .SH SEE ALSO
 .BR myhexeditor (1),
 .BR myhexeditor-cli (1)
