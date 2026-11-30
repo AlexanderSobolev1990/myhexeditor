@@ -8,7 +8,7 @@
 
 #include <limits>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 
 Offset parseOffset(const std::string &text);
@@ -89,4 +89,4 @@ struct Annotation
 std::vector<Annotation> importTags(const std::string &path, Offset size, Offset base = 0);
 void exportTags(const std::string &path, const std::string &document, const std::vector<Annotation> &tags);
 
-} // namespace MyHexEditor
+} // namespace myhexeditor

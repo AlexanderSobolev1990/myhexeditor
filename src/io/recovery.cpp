@@ -14,7 +14,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 namespace
 {
@@ -350,4 +350,4 @@ std::unique_ptr<Document> Document::recover(const std::string &session)
     return document;
 }
 
-} // namespace MyHexEditor
+} // namespace myhexeditor

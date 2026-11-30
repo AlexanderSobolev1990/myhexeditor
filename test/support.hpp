@@ -15,7 +15,7 @@
 #include <iostream>
 #include <unistd.h>
 
-using namespace MyHexEditor;
+using namespace myhexeditor;
 
 #define CHECK(condition)                                                                                               \
     do {                                                                                                               \

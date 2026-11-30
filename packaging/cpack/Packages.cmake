@@ -47,7 +47,7 @@ foreach(component cli tui gui)
         OUTPUT_FILE "${PROJECT_BINARY_DIR}/packaging/${name}/${name}.1.gz" COMMAND_ERROR_IS_FATAL ANY)
     install(FILES "${PROJECT_BINARY_DIR}/packaging/${name}/${name}.1.gz" DESTINATION usr/share/man/man1 COMPONENT ${component})
     file(WRITE "${PROJECT_BINARY_DIR}/packaging/${name}/lintian-overrides"
-        "# The installation prefix /opt/myHexEditor is an explicit deployment requirement.\n${name}: dir-or-file-in-opt\n")
+        "# The installation prefix /opt/myhexeditor is an explicit deployment requirement.\n${name}: dir-or-file-in-opt\n")
     install(FILES "${PROJECT_BINARY_DIR}/packaging/${name}/lintian-overrides"
         DESTINATION usr/share/lintian/overrides RENAME "${name}" COMPONENT ${component})
 endforeach()

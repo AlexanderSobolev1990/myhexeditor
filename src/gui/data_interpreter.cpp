@@ -17,7 +17,7 @@
 
 #include <algorithm>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 namespace Gui
 {
@@ -145,4 +145,4 @@ void DataInterpreter::refresh()
 }
 
 } // namespace Gui
-} // namespace MyHexEditor
+} // namespace myhexeditor

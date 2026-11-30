@@ -12,7 +12,7 @@
 #include <sstream>
 #include <unistd.h>
 
-using namespace MyHexEditor;
+using namespace myhexeditor;
 
 namespace
 {
@@ -476,7 +476,7 @@ public:
         }
         top = top / columns * columns;
         attron(COLOR_PAIR(1) | A_BOLD);
-        const auto title = "myHexEditor " MYHEXEDITOR_VERSION " | " +
+        const auto title = "myhexeditor " MYHEXEDITOR_VERSION " | " +
                            (doc().path().empty() ? "Untitled" : doc().path()) + (doc().dirty() ? " *" : "");
         mvaddnstr(0, 0, title.c_str(), COLS - 1);
         attroff(COLOR_PAIR(1) | A_BOLD);
@@ -735,7 +735,7 @@ public:
             differenceIndex = (differenceIndex + 1) % differences.size();
             cursor = std::min(differences[differenceIndex], doc().size());
         } else if( key == KEY_F(1) ) {
-            page("myHexEditor TUI " MYHEXEDITOR_VERSION
+            page("myhexeditor TUI " MYHEXEDITOR_VERSION
                  "\n\nArrows / PgUp / PgDn / Home / End: navigate\nF5: address; Ctrl+L: select range; F2: mark\nHEX "
                  "digit pairs edit one byte; Tab switches to ASCII text\nIns: insert/overwrite; F4: "
                  "toggle (files open RO; RW is red)\nCtrl+A: HEX/DEC addresses (byte input is unchanged)\n"

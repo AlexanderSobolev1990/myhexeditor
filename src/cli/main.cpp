@@ -10,7 +10,7 @@
 #include <map>
 #include <set>
 
-using namespace MyHexEditor;
+using namespace myhexeditor;
 
 namespace
 {

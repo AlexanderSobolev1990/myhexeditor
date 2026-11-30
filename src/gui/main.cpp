@@ -3,6 +3,7 @@
 /// \brief Запуск графического редактора и предложение восстановить аварийные сессии
 
 #include "main_window.hpp"
+#include "settings.hpp"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -15,12 +16,12 @@
 int main(int argc, char **argv)
 {
     if( argc == 2 && std::string(argv[1]) == "--version" ) {
-        std::cout << "myHexEditor " MYHEXEDITOR_VERSION "\n";
+        std::cout << "myhexeditor " MYHEXEDITOR_VERSION "\n";
         return 0;
     }
     QApplication app(argc, argv);
-    QCoreApplication::setOrganizationName("myHexEditor");
-    QCoreApplication::setApplicationName("myHexEditor");
+    QCoreApplication::setOrganizationName("myhexeditor");
+    QCoreApplication::setApplicationName("myhexeditor");
     QCoreApplication::setApplicationVersion(MYHEXEDITOR_VERSION);
     QIcon icon;
     for( int size : {16, 24, 32, 48, 64, 128, 256, 512} ) {
@@ -28,7 +29,7 @@ int main(int argc, char **argv)
     }
     QApplication::setWindowIcon(QIcon::fromTheme("myhexeditor", icon));
     QCommandLineParser parser;
-    parser.setApplicationDescription("myHexEditor — binary file editor");
+    parser.setApplicationDescription("myhexeditor — binary file editor");
     parser.addHelpOption();
     parser.addVersionOption();
     QCommandLineOption readOnly({"r", "read-only"}, "Open files read-only (default)");
@@ -36,30 +37,31 @@ int main(int argc, char **argv)
     parser.addPositionalArgument("files", "Files to open", "[files...]");
     parser.process(app);
     try {
-        MyHexEditor::Gui::MainWindow window;
+        myhexeditor::Gui::migrateSettings();
+        myhexeditor::Gui::MainWindow window;
         for( const auto &path : parser.positionalArguments() ) {
             window.openPath(path);
         }
         window.show();
         QTimer::singleShot(100, &window, [&window] {
-            for( const auto &session : MyHexEditor::recoverySessions() ) {
+            for( const auto &session : myhexeditor::recoverySessions() ) {
                 const auto answer =
-                    QMessageBox::question(&window, "myHexEditor",
+                    QMessageBox::question(&window, "myhexeditor",
                                           QString::fromUtf8("Найдена аварийная сессия / Recovery session found:\n") +
                                               QString::fromStdString(session) + "\nRestore?",
                                           QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
                 if( answer == QMessageBox::Yes ) {
                     try {
-                        window.openRecovered(MyHexEditor::Document::recover(session));
+                        window.openRecovered(myhexeditor::Document::recover(session));
                     } catch( const std::exception &error ) {
-                        QMessageBox::critical(&window, "myHexEditor", QString::fromUtf8(error.what()));
+                        QMessageBox::critical(&window, "myhexeditor", QString::fromUtf8(error.what()));
                     }
                 }
             }
         });
         return app.exec();
     } catch( const std::exception &error ) {
-        QMessageBox::critical(nullptr, "myHexEditor", QString::fromUtf8(error.what()));
+        QMessageBox::critical(nullptr, "myhexeditor", QString::fromUtf8(error.what()));
         return 2;
     }
 }

@@ -2,6 +2,7 @@
 
 #include <csignal>
 
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 
@@ -9,6 +10,21 @@ int main()
 {
     return run([] {
         Temporary temporary;
+        const auto previousRoot = temporary.file("MYHEXEDITOR");
+        const auto previousSession = previousRoot + "/session-previous";
+        CHECK(::mkdir(previousRoot.c_str(), 0700) == 0);
+        CHECK(::mkdir(previousSession.c_str(), 0700) == 0);
+        temporary.write("MYHEXEDITOR/session-previous/recovery.bin", {0});
+        const int active = ::open((previousSession + "/active.lock").c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+        CHECK(active >= 0 && ::flock(active, LOCK_EX | LOCK_NB) == 0);
+        CHECK(recoverySessions().empty());
+        CHECK(::close(active) == 0);
+        CHECK(recoverySessions() == std::vector<std::string>({previousSession}));
+        CHECK(::chmod(previousRoot.c_str(), 0755) == 0);
+        CHECK(recoverySessions().empty());
+        CHECK(::chmod(previousRoot.c_str(), 0700) == 0);
+        removeSession(previousSession);
+        CHECK(::rmdir(previousRoot.c_str()) == 0);
         const Bytes initial = {0, 1, 2, 3, 4, 5};
         temporary.write("file.bin", initial);
         Document document(temporary.file("file.bin"));

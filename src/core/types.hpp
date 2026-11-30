@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 using Offset = std::uint64_t;
 using Bytes = std::vector<std::uint8_t>;
@@ -71,4 +71,4 @@ inline void checkRange(Offset offset, Offset length, Offset size)
     }
 }
 
-} // namespace MyHexEditor
+} // namespace myhexeditor

@@ -3,6 +3,7 @@
 /// \brief Проверки ввода, 64-битной навигации и фонового сохранения настоящего GUI
 
 #include "gui/main_window.hpp"
+#include "gui/settings.hpp"
 
 #include <QAbstractButton>
 #include <QAction>
@@ -10,9 +11,11 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDir>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -32,13 +35,15 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-using namespace MyHexEditor;
-using namespace MyHexEditor::Gui;
+using namespace myhexeditor;
+using namespace myhexeditor::Gui;
 
 class GuiTests final : public QObject
 {
     Q_OBJECT
 private:
+    QTemporaryDir settingsDirectory_;
+
     static QPoint bytePoint(HexView &view, int byte, bool ascii = false, int columns = 16)
     {
         const int width = view.fontMetrics().horizontalAdvance(QLatin1Char('0'));
@@ -66,14 +71,49 @@ private:
 private slots:
     void initTestCase()
     {
+        QVERIFY(settingsDirectory_.isValid());
         QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-        QCoreApplication::setOrganizationName("myHexEditor-tests");
-        QCoreApplication::setApplicationName("myHexEditor-tests");
+        QCoreApplication::setOrganizationName("myhexeditor-tests");
+        QCoreApplication::setApplicationName("myhexeditor-tests");
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, settingsDirectory_.path());
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settingsDirectory_.path());
         QSettings().clear();
     }
     void init()
     {
         QSettings().clear();
+    }
+    void settingsSurviveApplicationCaseChange()
+    {
+        const QFileInfo target(QSettings().fileName());
+        QDir parent = target.dir();
+        QVERIFY(parent.cdUp());
+        const auto previousDirectory = parent.filePath(target.dir().dirName().toUpper());
+        const auto previousFile = QDir(previousDirectory).filePath(target.fileName().toUpper());
+        QSettings previous(previousFile, QSettings::IniFormat);
+        previous.setValue("language", "ru");
+        previous.setValue("encoding", "KOI8-R");
+        const QByteArray layout("saved-layout");
+        previous.setValue("layout", layout);
+        previous.sync();
+        QCOMPARE(previous.status(), QSettings::NoError);
+        {
+            QSettings current;
+            current.setValue("encoding", "UTF-8");
+            current.sync();
+        }
+        migrateSettings();
+        {
+            QSettings current;
+            QCOMPARE(current.value("language").toString(), QString("ru"));
+            QCOMPARE(current.value("encoding").toString(), QString("UTF-8"));
+            QCOMPARE(current.value("layout").toByteArray(), layout);
+        }
+        previous.setValue("language", "en");
+        previous.sync();
+        migrateSettings();
+        QCOMPARE(QSettings().value("language").toString(), QString("ru"));
+        QVERIFY(QFile::exists(previousFile));
     }
     void newDocumentsStartReadOnly()
     {

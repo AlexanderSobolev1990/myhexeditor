@@ -12,7 +12,7 @@ class QCheckBox;
 class QComboBox;
 class QTableWidget;
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 namespace Gui
 {
@@ -35,4 +35,4 @@ private:
 };
 
 } // namespace Gui
-} // namespace MyHexEditor
+} // namespace myhexeditor

@@ -70,8 +70,10 @@ Ctrl+C копирует HEX, Ctrl+Shift+C — форматированный д�
 дают ошибку. UTF-8/UTF-16 отображаются в байтовой сетке, а не как текстовый редактор.
 
 Язык выбирается в меню «Настройки → Язык / Language» и применяется после перезапуска.
-Выбор хранится в `$XDG_CONFIG_HOME/myHexEditor/myHexEditor.conf` (по умолчанию
-`~/.config/myHexEditor/myHexEditor.conf`): ключ `language=ru` или `language=en`.
+Выбор хранится в `$XDG_CONFIG_HOME/myhexeditor/myhexeditor.conf` (по умолчанию
+`~/.config/myhexeditor/myhexeditor.conf`): ключ `language=ru` или `language=en`.
+При обновлении настройки из каталогов с прежним регистром имени подхватываются
+автоматически; уже выбранные новые значения имеют приоритет.
 
 ## Терминал
 

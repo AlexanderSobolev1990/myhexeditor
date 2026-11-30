@@ -19,7 +19,7 @@
 #include <openssl/evp.h>
 #include <sstream>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 namespace
 {
@@ -721,4 +721,4 @@ void exportTags(const std::string &path, const std::string &document, const std:
     atomicExport(generated.snapshot(), path, 0, generated.size());
 }
 
-} // namespace MyHexEditor
+} // namespace myhexeditor

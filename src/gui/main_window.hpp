@@ -21,7 +21,7 @@ class QTabWidget;
 class QTableView;
 class QTimer;
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 namespace Gui
 {
@@ -121,4 +121,4 @@ private:
 };
 
 } // namespace Gui
-} // namespace MyHexEditor
+} // namespace myhexeditor

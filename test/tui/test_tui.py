@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="myhex-tui-") as directory:
         screen.resize(rows, columns)
         fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         process.send_signal(signal.SIGWINCH)
-        wait_screen(lambda: "myHexEditor" in screen.line(0) and "Offset (" in screen.line(2)
+        wait_screen(lambda: "myhexeditor" in screen.line(0) and "Offset (" in screen.line(2)
                     and "F10 Quit" in screen.line(rows - 1))
 
     def check_layout(byte_columns, panel=False):

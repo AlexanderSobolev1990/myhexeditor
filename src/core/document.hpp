@@ -9,7 +9,7 @@
 #include <memory>
 #include <vector>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 struct Piece
 {
@@ -103,4 +103,4 @@ private:
 void atomicExport(const Snapshot &snapshot, const std::string &path, Offset offset, Offset length,
                   const Task &task = {}, std::size_t ownedHistoryLinks = 0);
 
-} // namespace MyHexEditor
+} // namespace myhexeditor

@@ -49,7 +49,7 @@
 #include <chrono>
 #include <unistd.h>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 namespace Gui
 {
@@ -233,7 +233,7 @@ void MainWindow::safe(const std::function<void()> &operation)
     } catch( const Cancelled & ) {
         statusBar()->showMessage(text("Операция отменена", "Operation cancelled"), 5000);
     } catch( const std::exception &error ) {
-        QMessageBox::critical(this, "myHexEditor", QString::fromUtf8(error.what()));
+        QMessageBox::critical(this, "myhexeditor", QString::fromUtf8(error.what()));
     }
 }
 
@@ -474,15 +474,15 @@ void MainWindow::buildMenus()
         auto *item = language->addAction(locale == "ru" ? "Русский" : "English");
         connect(item, &QAction::triggered, this, [this, locale] {
             QSettings().setValue("language", locale);
-            QMessageBox::information(this, "myHexEditor",
+            QMessageBox::information(this, "myhexeditor",
                                      text("Язык изменится после перезапуска.", "Language will change after restart."));
         });
     }
     auto *help = menuBar()->addMenu(text("Справка", "Help"));
     add(help, "О программе", "About", "actionAbout", {}, [this] {
-        QMessageBox::about(this, "myHexEditor",
+        QMessageBox::about(this, "myhexeditor",
                            text("Двоичный редактор\n", "Binary editor\n") +
-                               "myHexEditor " MYHEXEDITOR_VERSION
+                               "myhexeditor " MYHEXEDITOR_VERSION
                                "\nC++14 · Qt 5 · CLI/TUI without Qt\nGPL-3.0-or-later");
     });
 }
@@ -634,7 +634,7 @@ void MainWindow::addDocument(std::shared_ptr<Document> document)
     connect(view, &HexView::readOnlyChanged, this, [this] { refresh(); });
     connect(view, &HexView::tabRequested, this, &MainWindow::switchTab);
     connect(view, &HexView::problem, this,
-            [this](const QString &message) { QMessageBox::warning(this, "myHexEditor", message); });
+            [this](const QString &message) { QMessageBox::warning(this, "myhexeditor", message); });
     connect(view, &HexView::copyRequested, this, [this] { safe([&] { copy(); }); });
     connect(view, &HexView::pasteRequested, this, [this] {
         if( !busy_ ) {
@@ -699,7 +699,7 @@ void MainWindow::openRecovered(std::unique_ptr<Document> document)
             currentView()->annotations = std::move(annotations);
             currentView()->markAnnotationsModified();
         } catch( const std::exception &error ) {
-            QMessageBox::warning(this, "myHexEditor", QString::fromUtf8(error.what()));
+            QMessageBox::warning(this, "myhexeditor", QString::fromUtf8(error.what()));
         }
     }
 }
@@ -823,7 +823,7 @@ void MainWindow::saveView(HexView *view, bool saveAs, std::function<void()> afte
             statusBar()->showMessage(text("Сохранено", "Saved"), 5000);
             if( !result.text.isEmpty() ) {
                 closing_ = false;
-                QMessageBox::warning(this, "myHexEditor", result.text);
+                QMessageBox::warning(this, "myhexeditor", result.text);
             } else if( after ) {
                 after();
             }
@@ -863,7 +863,7 @@ bool MainWindow::closeTab(int index)
     if( view->annotationsDirty() ) {
         tabs_->setCurrentWidget(view);
         const auto answer = QMessageBox::question(
-            this, "myHexEditor", text("Сохранить разметку в TAG-файл?", "Save annotations to a TAG file?"),
+            this, "myhexeditor", text("Сохранить разметку в TAG-файл?", "Save annotations to a TAG file?"),
             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
         if( (answer != QMessageBox::Save && answer != QMessageBox::Discard) ||
             (answer == QMessageBox::Save && !exportAnnotations()) ) {
@@ -874,7 +874,7 @@ bool MainWindow::closeTab(int index)
     if( view->document()->dirty() ) {
         tabs_->setCurrentWidget(view);
         const auto answer =
-            QMessageBox::question(this, "myHexEditor",
+            QMessageBox::question(this, "myhexeditor",
                                   text("Сохранить изменения перед закрытием?\n", "Save changes before closing?\n") +
                                       QString::fromStdString(view->document()->path()),
                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
@@ -921,7 +921,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
     } catch( const std::exception &error ) {
         closing_ = false;
         event->ignore();
-        QMessageBox::critical(this, "myHexEditor", QString::fromUtf8(error.what()));
+        QMessageBox::critical(this, "myhexeditor", QString::fromUtf8(error.what()));
     }
 }
 
@@ -1182,20 +1182,20 @@ void MainWindow::runSearch(bool all, bool backward)
                 return all && result.rows.size() < ResultLimit;
             };
             if( all ) {
-                MyHexEditor::find(state, search, 0, state.size(), match, task);
+                myhexeditor::find(state, search, 0, state.size(), match, task);
             } else if( backward ) {
                 if( cursor ) {
-                    MyHexEditor::find(state, search, 0,
+                    myhexeditor::find(state, search, 0,
                                       std::min(state.size(), checkedAdd(cursor, search.bytes.size() - 1)), match, task,
                                       true);
                 }
                 if( result.rows.empty() ) {
-                    MyHexEditor::find(state, search, cursor, state.size() - cursor, match, task, true);
+                    myhexeditor::find(state, search, cursor, state.size() - cursor, match, task, true);
                 }
             } else {
-                MyHexEditor::find(state, search, start, state.size() - start, match, task);
+                myhexeditor::find(state, search, start, state.size() - start, match, task);
                 if( result.rows.empty() && start ) {
-                    MyHexEditor::find(state, search, 0,
+                    myhexeditor::find(state, search, 0,
                                       std::min(state.size(), checkedAdd(start, search.bytes.size() - 1)), match, task);
                 }
             }
@@ -1215,7 +1215,7 @@ void MainWindow::replaceAll()
     if( !view || view->readOnly() ) {
         return;
     }
-    if( QMessageBox::question(this, "myHexEditor",
+    if( QMessageBox::question(this, "myhexeditor",
                               text("Заменить все неперекрывающиеся совпадения?",
                                    "Replace all non-overlapping matches?")) != QMessageBox::Yes ) {
         return;
@@ -1564,4 +1564,4 @@ void MainWindow::pollJob()
 }
 
 } // namespace Gui
-} // namespace MyHexEditor
+} // namespace myhexeditor

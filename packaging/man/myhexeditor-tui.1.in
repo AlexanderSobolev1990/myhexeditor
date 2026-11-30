@@ -1,4 +1,4 @@
-.TH MYHEXEDITOR-TUI 1 "@PROJECT_VERSION@" "myHexEditor" "User Commands"
+.TH MYHEXEDITOR-TUI 1 "@PROJECT_VERSION@" "myhexeditor" "User Commands"
 .SH NAME
 myhexeditor-tui \- interactive terminal binary editor without Qt
 .SH SYNOPSIS

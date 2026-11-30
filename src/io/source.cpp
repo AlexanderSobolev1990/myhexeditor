@@ -5,6 +5,7 @@
 #include "source.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -16,7 +17,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 namespace
 {
@@ -64,12 +65,12 @@ std::string stateDirectory()
     const char *state = std::getenv("XDG_STATE_HOME");
     const char *home = std::getenv("HOME");
     if( state && state[0] == '/' ) {
-        return std::string(state) + "/myHexEditor";
+        return std::string(state) + "/myhexeditor";
     }
     if( home && home[0] == '/' ) {
-        return std::string(home) + "/.local/state/myHexEditor";
+        return std::string(home) + "/.local/state/myhexeditor";
     }
-    return "/tmp/myHexEditor-" + std::to_string(::getuid());
+    return "/tmp/myhexeditor-" + std::to_string(::getuid());
 }
 } // namespace
 
@@ -99,6 +100,28 @@ std::string parentPath(const std::string &path)
     const auto absolute = absolutePath(path);
     const auto slash = absolute.find_last_of('/');
     return slash == 0 ? "/" : absolute.substr(0, slash);
+}
+
+std::vector<std::string> caseVariants(const std::string &path)
+{
+    const auto absolute = absolutePath(path);
+    const auto parent = parentPath(absolute);
+    const auto name = absolute.substr(absolute.find_last_of('/') + 1);
+    std::vector<std::string> paths{absolute};
+    const auto closeDirectory = [](DIR *directory) { ::closedir(directory); };
+    std::unique_ptr<DIR, decltype(closeDirectory)> directory(::opendir(parent.c_str()), closeDirectory);
+    if( directory ) {
+        while( auto *entry = ::readdir(directory.get()) ) {
+            const std::string candidate = entry->d_name;
+            if( candidate != name && candidate.size() == name.size() &&
+                std::equal(candidate.begin(), candidate.end(), name.begin(),
+                           [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); }) ) {
+                paths.push_back(parent + "/" + candidate);
+            }
+        }
+    }
+    std::sort(paths.begin() + 1, paths.end());
+    return paths;
 }
 
 FileSource::FileSource(const std::string &path) : path_(absolutePath(path))
@@ -183,7 +206,7 @@ void FileSource::verify() const
     }, named{};
     if( ::fstat(fd_, &now) != 0 || !sameStamp(stamp_, now) || ::stat(path_.c_str(), &named) != 0 ||
         !sameStamp(stamp_, named) ) {
-        throw Error("Source changed outside myHexEditor: " + path_);
+        throw Error("Source changed outside myhexeditor: " + path_);
     }
 }
 
@@ -392,27 +415,36 @@ void removeSession(const std::string &path) noexcept
 std::vector<std::string> recoverySessions()
 {
     std::vector<std::string> sessions;
-    const auto root = stateDirectory();
-    const auto closeDirectory = [](DIR *directory) { ::closedir(directory); };
-    std::unique_ptr<DIR, decltype(closeDirectory)> directory(::opendir(root.c_str()), closeDirectory);
-    if( !directory ) {
-        return sessions;
-    }
-    while( auto *entry = ::readdir(directory.get()) ) {
-        const std::string name = entry->d_name;
-        if( name.compare(0, 8, "session-") == 0 ) {
-            const auto path = root + "/" + name;
-            struct stat st
-            {
-            };
-            if( ::lstat((path + "/recovery.bin").c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
-                st.st_uid == ::getuid() ) {
-                const int lock = ::open((path + "/active.lock").c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW);
-                if( lock >= 0 ) {
-                    if( ::flock(lock, LOCK_EX | LOCK_NB) == 0 ) {
-                        sessions.push_back(path);
+    // Manifest хранит абсолютные пути: старые сессии находить на месте, не перемещая их каталог.
+    for( const auto &root : caseVariants(stateDirectory()) ) {
+        struct stat rootStamp
+        {
+        };
+        if( ::lstat(root.c_str(), &rootStamp) != 0 || !S_ISDIR(rootStamp.st_mode) || rootStamp.st_uid != ::getuid() ||
+            (rootStamp.st_mode & 0077) != 0 ) {
+            continue;
+        }
+        const auto closeDirectory = [](DIR *directory) { ::closedir(directory); };
+        std::unique_ptr<DIR, decltype(closeDirectory)> directory(::opendir(root.c_str()), closeDirectory);
+        if( !directory ) {
+            continue;
+        }
+        while( auto *entry = ::readdir(directory.get()) ) {
+            const std::string name = entry->d_name;
+            if( name.compare(0, 8, "session-") == 0 ) {
+                const auto path = root + "/" + name;
+                struct stat st
+                {
+                };
+                if( ::lstat((path + "/recovery.bin").c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+                    st.st_uid == ::getuid() ) {
+                    const int lock = ::open((path + "/active.lock").c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+                    if( lock >= 0 ) {
+                        if( ::flock(lock, LOCK_EX | LOCK_NB) == 0 ) {
+                            sessions.push_back(path);
+                        }
+                        ::close(lock);
                     }
-                    ::close(lock);
                 }
             }
         }
@@ -420,4 +452,4 @@ std::vector<std::string> recoverySessions()
     return sessions;
 }
 
-} // namespace MyHexEditor
+} // namespace myhexeditor

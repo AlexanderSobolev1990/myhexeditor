@@ -18,7 +18,7 @@
 #include <algorithm>
 #include <limits>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 namespace Gui
 {
@@ -713,4 +713,4 @@ void HexView::keyPressEvent(QKeyEvent *event)
 }
 
 } // namespace Gui
-} // namespace MyHexEditor
+} // namespace myhexeditor

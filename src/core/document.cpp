@@ -13,7 +13,7 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 
 struct Node
@@ -235,7 +235,7 @@ bool Snapshot::sameIdentity(const Snapshot &other) const
 
 Offset Snapshot::size() const
 {
-    return MyHexEditor::size(root_);
+    return myhexeditor::size(root_);
 }
 
 void Snapshot::read(Offset offset, std::uint8_t *output, std::size_t length) const
@@ -667,7 +667,7 @@ Document::PreparedSave Document::prepareSave(const std::string &name)
     };
     const bool exists = ::lstat(destination.c_str(), &target) == 0;
     if( origin_ && destination == path_ && (!exists || !unchanged(origin_->stamp(), target)) ) {
-        throw Error("Document destination changed outside myHexEditor; choose Save As");
+        throw Error("Document destination changed outside myhexeditor; choose Save As");
     }
     std::set<std::shared_ptr<FileSource>> sources;
     auto collectSources = [&](const Snapshot &state) {
@@ -758,4 +758,4 @@ void Document::exportRange(const std::string &path, Offset offset, Offset length
     atomicExport(snapshot(), path, offset, length, task);
 }
 
-} // namespace MyHexEditor
+} // namespace myhexeditor

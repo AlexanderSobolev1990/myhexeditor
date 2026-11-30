@@ -1,4 +1,4 @@
-.TH MYHEXEDITOR 1 "@PROJECT_VERSION@" "myHexEditor" "User Commands"
+.TH MYHEXEDITOR 1 "@PROJECT_VERSION@" "myhexeditor" "User Commands"
 .SH NAME
 myhexeditor \- graphical binary editor
 .SH SYNOPSIS
@@ -32,7 +32,7 @@ Print the application version.
 Show command line help.
 .SH FILES
 Settings follow XDG configuration locations. Recovery data is stored below
-$XDG_STATE_HOME/myHexEditor, or ~/.local/state/myHexEditor.
+$XDG_STATE_HOME/myhexeditor, or ~/.local/state/myhexeditor.
 .SH NOTES
 Saving uses a temporary file on the destination filesystem. Enough free space
 is required for the result. Symbolic links and multiple hard links require Save As.

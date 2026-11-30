@@ -1,4 +1,4 @@
-.TH MYHEXEDITOR-CLI 1 "@PROJECT_VERSION@" "myHexEditor" "User Commands"
+.TH MYHEXEDITOR-CLI 1 "@PROJECT_VERSION@" "myhexeditor" "User Commands"
 .SH NAME
 myhexeditor-cli \- streaming binary file tools without Qt
 .SH SYNOPSIS

@@ -10,7 +10,7 @@
 #include <mutex>
 #include <sys/stat.h>
 
-namespace MyHexEditor
+namespace myhexeditor
 {
 
 class Source
@@ -96,8 +96,10 @@ std::string systemError(const std::string &operation, const std::string &path);
 void writeAll(int fd, const std::uint8_t *data, std::size_t length);
 std::string absolutePath(const std::string &path);
 std::string parentPath(const std::string &path);
+/// \brief Вернуть путь и существующие варианты с другим регистром последнего компонента; точный путь идёт первым
+std::vector<std::string> caseVariants(const std::string &path);
 std::string createSession();
 void removeSession(const std::string &path) noexcept;
 std::vector<std::string> recoverySessions();
 
-} // namespace MyHexEditor
+} // namespace myhexeditor
