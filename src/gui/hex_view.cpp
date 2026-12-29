@@ -25,7 +25,14 @@ namespace Gui
 namespace
 {
 constexpr int ScrollMaximum = 1000000000;
+bool sameAnnotations(const std::vector<Annotation> &first, const std::vector<Annotation> &second)
+{
+    return first.size() == second.size() &&
+           std::equal(first.begin(), first.end(), second.begin(), [](const Annotation &a, const Annotation &b) {
+               return a.begin == b.begin && a.end == b.end && a.text == b.text && a.color == b.color;
+           });
 }
+} // namespace
 
 HexView::HexView(std::shared_ptr<Document> document, QWidget *parent)
     : QAbstractScrollArea(parent), document_(std::move(document)), snapshot_(document_->snapshot())
@@ -75,6 +82,10 @@ bool HexView::insertMode() const
 bool HexView::textMode() const
 {
     return text_;
+}
+QByteArray HexView::encoding() const
+{
+    return encoding_;
 }
 int HexView::charWidth() const
 {
@@ -131,10 +142,29 @@ void HexView::setColumns(int value)
 }
 void HexView::setEncoding(const QByteArray &encoding)
 {
-    if( QTextCodec::codecForName(encoding) ) {
+    if( encoding_ != encoding && QTextCodec::codecForName(encoding) ) {
         encoding_ = encoding;
         viewport()->update();
+        emit encodingChanged();
     }
+}
+void HexView::markAnnotationsModified(bool value)
+{
+    if( !value ) {
+        savedAnnotations_ = annotations;
+        annotationsBaselineKnown_ = true;
+    }
+    const bool modified = value && (!annotationsBaselineKnown_ || !sameAnnotations(annotations, savedAnnotations_));
+    if( annotationsModified_ != modified ) {
+        annotationsModified_ = modified;
+        emit annotationsChanged();
+    }
+}
+void HexView::markAnnotationsRecovered()
+{
+    // У аварийной сессии нет подтверждённой точки последнего экспорта TAG.
+    annotationsBaselineKnown_ = false;
+    markAnnotationsModified();
 }
 void HexView::setDecimalAddresses(bool value)
 {
@@ -218,12 +248,10 @@ void HexView::reload(bool modified)
     anchor_ = std::min(anchor_, snapshot_.size());
     pending_ = -1;
     if( modified ) {
-        if( !annotations.empty() || !annotationStates_.empty() ) {
-            annotationsModified_ = true;
-        }
         ++revision_;
         highlights.clear();
     }
+    markAnnotationsModified();
     ensureVisible();
     emit changed();
     emit cursorMoved();
@@ -236,6 +264,10 @@ void HexView::edit(Offset offset, Offset removed, const Bytes &bytes)
     }
     rememberAnnotations();
     document_->replace(offset, removed, bytes);
+    if( snapshot_.sameIdentity(document_->snapshot()) ) {
+        setCursor(offset + bytes.size());
+        return;
+    }
     transformAnnotations(offset, removed, bytes.size());
     annotationsPrepared_ = true;
     cursor_ = offset + bytes.size();
@@ -265,9 +297,6 @@ void HexView::transformAnnotations(Offset offset, Offset removed, Offset inserte
 
 void HexView::rememberAnnotations()
 {
-    if( annotations.empty() && annotationStates_.empty() ) {
-        return;
-    }
     std::size_t bytes = sizeof(Annotation) * annotations.size();
     for( const auto &tag : annotations ) {
         bytes += tag.text.size() + tag.color.size();
@@ -298,6 +327,11 @@ void HexView::patternEdit(Offset offset, Offset removed, Offset inserted, const 
     }
     rememberAnnotations();
     document_->fill(offset, removed, inserted, pattern);
+    if( snapshot_.sameIdentity(document_->snapshot()) ) {
+        pending_ = -1;
+        viewport()->update();
+        return;
+    }
     transformAnnotations(offset, removed, inserted);
     annotationsPrepared_ = true;
     reload();
@@ -310,6 +344,11 @@ void HexView::snapshotEdit(Offset offset, Offset removed, const Snapshot &insert
     }
     rememberAnnotations();
     document_->replaceSnapshot(offset, removed, inserted);
+    if( snapshot_.sameIdentity(document_->snapshot()) ) {
+        pending_ = -1;
+        viewport()->update();
+        return;
+    }
     transformAnnotations(offset, removed, inserted.size());
     annotationsPrepared_ = true;
     reload();
@@ -322,6 +361,9 @@ void HexView::analyzedEdit(const Snapshot &snapshot, std::vector<Annotation> tag
     }
     rememberAnnotations();
     document_->applySnapshot(snapshot);
+    if( snapshot_.sameIdentity(document_->snapshot()) ) {
+        return;
+    }
     annotations = std::move(tags);
     annotationsPrepared_ = true;
     reload();
@@ -343,7 +385,7 @@ void HexView::changeEvent(QEvent *event)
 
 void HexView::undo()
 {
-    if( !readOnly_ && !busy_ ) {
+    if( !readOnly_ && !busy_ && document_->canUndo() ) {
         rememberAnnotations();
         restoreAnnotations_ = true;
         document_->undo();
@@ -352,7 +394,7 @@ void HexView::undo()
 }
 void HexView::redo()
 {
-    if( !readOnly_ && !busy_ ) {
+    if( !readOnly_ && !busy_ && document_->canRedo() ) {
         rememberAnnotations();
         restoreAnnotations_ = true;
         document_->redo();

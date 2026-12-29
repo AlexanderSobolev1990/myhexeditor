@@ -8,6 +8,11 @@ int main()
 {
     return run([] {
         Temporary temporary;
+        Document unchanged;
+        unchanged.replace(0, 0, {0x41, 0x42});
+        const auto unchangedSnapshot = unchanged.snapshot();
+        const auto noMatches = replaceMatches(unchangedSnapshot, parseSearchHex("FF"), {0}, 0, unchanged.size());
+        CHECK(noMatches.count == 0 && noMatches.snapshot.sameIdentity(unchangedSnapshot));
         Document document;
         document.replace(0, 0, {'1', '2', '3', '4', '5', '6', '7', '8', '9'});
         CHECK(checksum(document.snapshot(), "crc32", 0, 9) == "cbf43926");

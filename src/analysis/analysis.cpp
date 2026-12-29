@@ -415,7 +415,7 @@ Replacement replaceMatches(const Snapshot &snapshot, const Search &search, const
             return true;
         },
         task);
-    result.snapshot = result.snapshot.appended(snapshot.slice(end, snapshot.size() - end));
+    result.snapshot = result.count ? result.snapshot.appended(snapshot.slice(end, snapshot.size() - end)) : snapshot;
     return result;
 }
 

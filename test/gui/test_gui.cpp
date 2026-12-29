@@ -25,6 +25,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -84,6 +85,368 @@ private slots:
     {
         QSettings().clear();
     }
+    void toolbarIsFixedAndRestoresAtTheTop_data()
+    {
+        QTest::addColumn<bool>("floating");
+        QTest::newRow("bottom-and-hidden") << false;
+        QTest::newRow("detached-and-hidden") << true;
+    }
+    void toolbarIsFixedAndRestoresAtTheTop()
+    {
+        QFETCH(bool, floating);
+        {
+            MainWindow oldWindow;
+            auto *toolbar = oldWindow.findChild<QToolBar *>("mainToolbar");
+            QVERIFY(toolbar);
+            toolbar->setMovable(true);
+            toolbar->setFloatable(true);
+            toolbar->setAllowedAreas(Qt::AllToolBarAreas);
+            if( floating ) {
+                oldWindow.show();
+                toolbar->setWindowFlags(Qt::Tool);
+                toolbar->show();
+                QCoreApplication::processEvents();
+                QVERIFY(toolbar->isFloating());
+            } else {
+                oldWindow.addToolBar(Qt::BottomToolBarArea, toolbar);
+            }
+            oldWindow.addDockWidget(Qt::RightDockWidgetArea, oldWindow.findChild<QDockWidget *>("searchDock"));
+            toolbar->hide();
+            QSettings().setValue("layout", oldWindow.saveState(1));
+        }
+        MainWindow window;
+        window.show();
+        auto *toolbar = window.findChild<QToolBar *>("mainToolbar");
+        QVERIFY(toolbar && toolbar->isVisible());
+        QVERIFY(!toolbar->isMovable() && !toolbar->isFloatable() && !toolbar->isFloating());
+        QCOMPARE(toolbar->allowedAreas(), Qt::ToolBarAreas(Qt::TopToolBarArea));
+        QCOMPARE(window.toolBarArea(toolbar), Qt::TopToolBarArea);
+        QCOMPARE(window.dockWidgetArea(window.findChild<QDockWidget *>("searchDock")), Qt::RightDockWidgetArea);
+        QStringList commands;
+        for( auto *action : toolbar->actions() ) {
+            if( !action->objectName().isEmpty() ) {
+                commands.push_back(action->objectName());
+            }
+        }
+        QCOMPARE(commands, QStringList({"actionSave", "actionUndo", "actionRedo"}));
+        for( const auto *name : {"actionNew", "actionOpen", "actionGoto"} ) {
+            auto *action = window.findChild<QAction *>(name);
+            QVERIFY(action && !action->shortcut().isEmpty());
+            QVERIFY(!toolbar->actions().contains(action));
+        }
+        QVERIFY(window.close());
+        MainWindow reopened;
+        toolbar = reopened.findChild<QToolBar *>("mainToolbar");
+        QCOMPARE(reopened.toolBarArea(toolbar), Qt::TopToolBarArea);
+        QVERIFY(!toolbar->isMovable() && !toolbar->isFloatable() && !toolbar->isFloating());
+    }
+    void modificationIndicatorsAndActionsFollowTheSavedState()
+    {
+        QSettings().setValue("language", "en");
+        QTemporaryDir directory;
+        const auto path = directory.filePath("state.bin");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("AB");
+        file.close();
+        MainWindow window;
+        window.openPath(path);
+        window.show();
+        auto *view = window.currentView();
+        auto *tabs = window.findChild<QTabWidget *>("documentTabs");
+        auto *status = window.findChild<QLabel *>("modificationStatus");
+        auto *save = window.findChild<QAction *>("actionSave");
+        auto *saveAs = window.findChild<QAction *>("actionSaveAs");
+        auto *undo = window.findChild<QAction *>("actionUndo");
+        auto *redo = window.findChild<QAction *>("actionRedo");
+        QVERIFY(tabs && status && save && saveAs && undo && redo);
+        QCOMPARE(tabs->tabText(0), QString("state.bin"));
+        QCOMPARE(status->text(), QString("Unmodified"));
+        QVERIFY(!window.isWindowModified());
+        QVERIFY(!save->isEnabled() && !undo->isEnabled() && !redo->isEnabled());
+        QVERIFY(saveAs->isEnabled());
+        view->setReadOnly(false);
+        QTest::keyClicks(view, "4");
+        QVERIFY(!window.isWindowModified() && !undo->isEnabled());
+        QTest::keyClicks(view, "1");
+        QVERIFY(!window.isWindowModified() && !undo->isEnabled());
+        QCOMPARE(view->revision(), std::uint64_t(0));
+        view->setCursor(0);
+        QTest::keyClicks(view, "58");
+        QVERIFY(window.isWindowModified());
+        QCOMPARE(tabs->tabText(0), QString("state.bin *"));
+        QVERIFY(window.windowTitle().contains("state.bin[*]"));
+        QCOMPARE(status->text(), QString("Data modified"));
+        QVERIFY(save->isEnabled() && undo->isEnabled() && !redo->isEnabled());
+        window.statusBar()->showMessage("Search finished");
+        QCoreApplication::processEvents();
+        QVERIFY(status->isVisible());
+        view->setReadOnly(true);
+        QVERIFY(window.isWindowModified());
+        QVERIFY(!save->isEnabled() && !undo->isEnabled() && !redo->isEnabled());
+        QVERIFY(saveAs->isEnabled());
+        view->setReadOnly(false);
+        confirmSave(window);
+        save->trigger();
+        QVERIFY(window.busy());
+        QVERIFY(!save->isEnabled() && !undo->isEnabled() && !redo->isEnabled() && !saveAs->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(!window.busy(), 10000);
+        QVERIFY(!window.isWindowModified() && !save->isEnabled());
+        QVERIFY(undo->isEnabled() && !redo->isEnabled() && saveAs->isEnabled());
+        QCOMPARE(status->text(), QString("Unmodified"));
+        undo->trigger();
+        QVERIFY(window.isWindowModified() && save->isEnabled() && redo->isEnabled());
+        QVERIFY(view->snapshot().read(0, 2) == Bytes({0x41, 0x42}));
+        redo->trigger();
+        QVERIFY(!window.isWindowModified() && !save->isEnabled());
+        undo->trigger();
+        window.findChild<QAction *>("actionNew")->trigger();
+        QVERIFY(!window.isWindowModified() && !save->isEnabled());
+        QCOMPARE(tabs->tabText(0), QString("state.bin *"));
+        tabs->setCurrentWidget(view);
+        QVERIFY(window.isWindowModified() && save->isEnabled() && redo->isEnabled());
+        redo->trigger();
+        QVERIFY(window.close());
+    }
+    void emptyHistoryAndIdenticalEditsLeaveAnnotationsAndRevisionUnchanged()
+    {
+        auto document = std::make_shared<Document>();
+        document->replace(0, 0, {0x41, 0x42, 0x43});
+        HexView view(document);
+        view.setReadOnly(false);
+        view.annotations = {{1, 3, "range", "#abcdef"}};
+        view.markAnnotationsModified(false);
+        QSignalSpy changes(&view, &HexView::changed);
+        QSignalSpy annotationChanges(&view, &HexView::annotationsChanged);
+        const auto revision = view.revision();
+        view.redo();
+        view.edit(1, 1, {0x42});
+        view.patternEdit(0, 3, 3, {0x41, 0x42, 0x43});
+        view.snapshotEdit(0, 3, view.snapshot());
+        view.analyzedEdit(view.snapshot(), view.annotations);
+        QCOMPARE(view.revision(), revision);
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(annotationChanges.count(), 0);
+        QVERIFY(!view.annotationsDirty());
+        QCOMPARE(view.annotations.at(0).begin, Offset(1));
+        QCOMPARE(view.annotations.at(0).end, Offset(3));
+        view.edit(0, 0, {0xff});
+        QVERIFY(view.annotationsDirty());
+        view.undo();
+        QVERIFY(!view.annotationsDirty());
+        view.redo();
+        view.markAnnotationsModified(false);
+        view.undo();
+        QVERIFY(view.annotationsDirty());
+        view.redo();
+        QVERIFY(!view.annotationsDirty());
+
+        HexView empty(std::make_shared<Document>());
+        empty.setReadOnly(false);
+        QSignalSpy emptyChanges(&empty, &HexView::changed);
+        empty.undo();
+        empty.redo();
+        QCOMPARE(empty.revision(), std::uint64_t(0));
+        QCOMPARE(emptyChanges.count(), 0);
+        QVERIFY(!empty.annotationsDirty());
+        empty.markAnnotationsRecovered();
+        QVERIFY(empty.annotationsDirty());
+        empty.reload(false);
+        QVERIFY(empty.annotationsDirty());
+        empty.markAnnotationsModified(false);
+        QVERIFY(!empty.annotationsDirty());
+
+        HexView lateAnnotation(std::make_shared<Document>());
+        lateAnnotation.setReadOnly(false);
+        lateAnnotation.edit(0, 0, {0x41});
+        lateAnnotation.annotations = {{0, 1, "added after editing", "#abcdef"}};
+        lateAnnotation.markAnnotationsModified();
+        QSignalSpy problems(&lateAnnotation, &HexView::problem);
+        lateAnnotation.undo();
+        QCOMPARE(problems.count(), 0);
+        QVERIFY(lateAnnotation.annotations.empty());
+        QVERIFY(!lateAnnotation.document()->dirty() && !lateAnnotation.annotationsDirty());
+        lateAnnotation.redo();
+        QCOMPARE(lateAnnotation.annotations.size(), std::size_t(1));
+        QVERIFY(lateAnnotation.annotationsDirty());
+    }
+    void encodingSelectionTracksEachTabWithoutChangingTheDefault()
+    {
+        MainWindow window;
+        auto *encoding = window.findChild<QComboBox *>("documentEncoding");
+        auto *tabs = window.findChild<QTabWidget *>("documentTabs");
+        QVERIFY(encoding && tabs);
+        auto *first = window.currentView();
+        encoding->setCurrentText("Windows-1251");
+        window.findChild<QAction *>("actionNew")->trigger();
+        auto *second = window.currentView();
+        encoding->setCurrentText("UTF-8");
+        tabs->setCurrentWidget(first);
+        QCOMPARE(encoding->currentText(), QString("Windows-1251"));
+        QVERIFY(first->encodeText(QString::fromUtf8("Я")) == Bytes({0xdf}));
+        QCOMPARE(QSettings().value("encoding").toString(), QString("UTF-8"));
+        tabs->setCurrentWidget(second);
+        QCOMPARE(encoding->currentText(), QString("UTF-8"));
+        QVERIFY(second->encodeText(QString::fromUtf8("Я")) == Bytes({0xd0, 0xaf}));
+        tabs->setCurrentWidget(first);
+        window.findChild<QAction *>("actionNew")->trigger();
+        QCOMPARE(window.currentView()->encoding(), QByteArray("UTF-8"));
+        QVERIFY(!first->document()->dirty() && !second->document()->dirty());
+        QVERIFY(window.close());
+    }
+    void annotationsHaveAnIndependentIndicatorAndExportState()
+    {
+        QSettings().setValue("language", "en");
+        QTemporaryDir directory;
+        const auto path = directory.filePath("annotations.bin");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("AB");
+        file.close();
+        exportTags((path + ".tags").toStdString(), path.toStdString(), {{0, 1, "saved", "#abcdef"}});
+        MainWindow window;
+        window.openPath(path);
+        window.show();
+        auto *view = window.currentView();
+        auto *tabs = window.findChild<QTabWidget *>("documentTabs");
+        auto *tagStatus = window.findChild<QLabel *>("annotationStatus");
+        QVERIFY(tabs && tagStatus && !view->annotationsDirty());
+        view->setReadOnly(false);
+        view->undo();
+        QVERIFY(!view->annotationsDirty());
+        view->annotations.push_back({1, 2, "new", "#123456"});
+        view->markAnnotationsModified();
+        QVERIFY(!window.isWindowModified() && !view->document()->dirty());
+        QVERIFY(tagStatus->isVisible());
+        QCOMPARE(tabs->tabText(0), QString("annotations.bin [TAG*]"));
+        QCOMPARE(window.findChild<QLabel *>("modificationStatus")->text(), QString("Unmodified"));
+        QVERIFY(!window.findChild<QAction *>("actionSave")->isEnabled());
+        const auto output = directory.filePath("exported.tags");
+        QTimer::singleShot(0, &window, [output] {
+            auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->selectFile(output);
+            QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+        });
+        window.findChild<QAction *>("actionExportTags")->trigger();
+        QVERIFY(QFile::exists(output));
+        QVERIFY(!view->annotationsDirty() && !tagStatus->isVisible());
+        QCOMPARE(tabs->tabText(0), QString("annotations.bin"));
+        QCOMPARE(importTags(output.toStdString(), 2).size(), std::size_t(2));
+        QVERIFY(window.close());
+    }
+    void undoingDataAndAnnotationsInvalidatesBothCheckpoints()
+    {
+        QTemporaryDir directory;
+        const auto path = directory.filePath("checkpoint.bin");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("AB");
+        file.close();
+        exportTags((path + ".tags").toStdString(), path.toStdString(), {{0, 1, "saved", "#abcdef"}});
+        MainWindow window;
+        window.openPath(path);
+        auto *view = window.currentView();
+        const auto session = QString::fromStdString(view->document()->sessionPath());
+        view->setReadOnly(false);
+        view->edit(0, 0, {0xff});
+        QVERIFY(view->document()->dirty() && view->annotationsDirty());
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(session + "/annotations.tags"), 5000);
+        QVERIFY(QFile::exists(session + "/recovery.bin"));
+        view->undo();
+        QVERIFY(!view->document()->dirty() && !view->annotationsDirty());
+        QTRY_VERIFY_WITH_TIMEOUT(!QFile::exists(session + "/recovery.bin"), 5000);
+        QVERIFY(!QFile::exists(session + "/annotations.tags"));
+        QVERIFY(view->snapshot().read(0, 2) == Bytes({0x41, 0x42}));
+        QVERIFY(window.close());
+    }
+    void newEmptyDocumentCanBeSavedWithoutCreatingHistory()
+    {
+        QSettings().setValue("language", "en");
+        QTemporaryDir directory;
+        const auto path = directory.filePath("empty.bin");
+        MainWindow window;
+        auto *view = window.currentView();
+        view->setReadOnly(false);
+        auto *save = window.findChild<QAction *>("actionSave");
+        QVERIFY(save->isEnabled() && !window.isWindowModified());
+        QCOMPARE(window.findChild<QLabel *>("modificationStatus")->text(), QString("New file"));
+        QTimer::singleShot(0, &window, [path] {
+            auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->selectFile(path);
+            QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+        });
+        save->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.busy(), 10000);
+        QVERIFY(QFile::exists(path));
+        QCOMPARE(QFileInfo(path).size(), qint64(0));
+        QCOMPARE(QString::fromStdString(view->document()->path()), path);
+        QVERIFY(!view->document()->canUndo() && !window.isWindowModified() && !save->isEnabled());
+        QCOMPARE(window.findChild<QLabel *>("modificationStatus")->text(), QString("Unmodified"));
+        QVERIFY(window.close());
+    }
+    void replacementWithoutMatchesDoesNotCreateAnEdit()
+    {
+        QTemporaryDir directory;
+        const auto path = directory.filePath("no-matches.bin");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("AB");
+        file.close();
+        MainWindow window;
+        window.openPath(path);
+        auto *view = window.currentView();
+        view->setReadOnly(false);
+        view->annotations = {{0, 1, "saved", "#abcdef"}};
+        view->markAnnotationsModified(false);
+        window.findChild<QLineEdit *>("searchPattern")->setText("FF");
+        window.findChild<QLineEdit *>("replacementPattern")->setText("00");
+        QTimer::singleShot(0, &window, [] {
+            auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            QTest::mouseClick(dialog->button(QMessageBox::Yes), Qt::LeftButton);
+        });
+        window.findChild<QAction *>("actionReplaceAll")->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!window.busy(), 10000);
+        QVERIFY(!view->document()->dirty() && !view->document()->canUndo());
+        QVERIFY(!view->annotationsDirty() && !window.isWindowModified());
+        QCOMPARE(view->revision(), std::uint64_t(0));
+        QVERIFY(window.close());
+    }
+    void failedSaveKeepsTheModificationIndicator()
+    {
+        QTemporaryDir directory;
+        const auto path = directory.filePath("external.bin");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("AB");
+        file.close();
+        MainWindow window;
+        window.openPath(path);
+        auto *view = window.currentView();
+        view->setReadOnly(false);
+        view->edit(0, 1, {0xff});
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("external change");
+        file.close();
+        bool reported = false;
+        QTimer::singleShot(0, &window, [&reported] {
+            auto *dialog = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            QVERIFY(dialog && dialog->icon() == QMessageBox::Question);
+            QTest::mouseClick(dialog->button(QMessageBox::Save), Qt::LeftButton);
+            QTimer::singleShot(0, [&reported] {
+                auto *error = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                QVERIFY(error && error->icon() == QMessageBox::Critical);
+                reported = true;
+                error->accept();
+            });
+        });
+        window.findChild<QAction *>("actionSave")->trigger();
+        QVERIFY(reported && !window.busy());
+        QVERIFY(view->document()->dirty() && window.isWindowModified());
+        QVERIFY(window.findChild<QAction *>("actionSave")->isEnabled());
+    }
     void settingsSurviveApplicationCaseChange()
     {
         const QFileInfo target(QSettings().fileName());
@@ -126,7 +489,7 @@ private slots:
         auto *tabs = window.findChild<QTabWidget *>("documentTabs");
         QVERIFY(edit && create && close && tabs);
         auto *first = window.currentView();
-        QCOMPARE(window.windowTitle(), QString("myhexeditor"));
+        QVERIFY(window.windowTitle().endsWith(QString::fromUtf8("[*] — myhexeditor")));
         QVERIFY(first->readOnly());
         QVERIFY(!edit->isChecked());
         QVERIFY(edit->styleSheet().isEmpty());
@@ -159,7 +522,7 @@ private slots:
         QCOMPARE(tabs->count(), 1);
         QVERIFY(window.currentView()->readOnly());
         QVERIFY(!edit->isChecked());
-        QCOMPARE(window.windowTitle(), QString("myhexeditor"));
+        QVERIFY(window.windowTitle().endsWith(QString::fromUtf8("[*] — myhexeditor")));
         QVERIFY(window.close());
     }
     void analysisPanelsStartOnTheLeft()
@@ -547,7 +910,7 @@ private slots:
         MainWindow window;
         window.openPath(firstPath);
         window.show();
-        QCOMPARE(window.windowTitle(), QString::fromUtf8("MixedCase.BIN — myhexeditor"));
+        QCOMPARE(window.windowTitle(), QString::fromUtf8("MixedCase.BIN[*] — myhexeditor"));
         auto *first = window.currentView();
         auto *edit = window.findChild<QCheckBox *>("editMode");
         auto *tabs = window.findChild<QTabWidget *>("documentTabs");
@@ -585,8 +948,8 @@ private slots:
         QVERIFY(first->readOnly());
         QVERIFY(!edit->isChecked());
         auto *toolbar = window.findChild<QToolBar *>("mainToolbar");
-        auto *go = toolbar->widgetForAction(window.findChild<QAction *>("actionGoto"));
-        QVERIFY(go->geometry().right() < edit->geometry().left());
+        auto *redo = toolbar->widgetForAction(window.findChild<QAction *>("actionRedo"));
+        QVERIFY(redo && redo->geometry().right() < edit->geometry().left());
         QVERIFY(window.close());
     }
     void insertModeTracksTabsKeyboardAndByteEdits()
@@ -702,6 +1065,8 @@ private slots:
         QVERIFY(asked);
         QVERIFY(!window.busy());
         QVERIFY(view->document()->dirty());
+        QVERIFY(window.isWindowModified());
+        QVERIFY(window.findChild<QAction *>("actionSave")->isEnabled());
         QCOMPARE(view->snapshot().read(0, 1).front(), std::uint8_t(0xff));
         confirmSave(window);
         window.findChild<QAction *>("actionSave")->trigger();
@@ -790,6 +1155,7 @@ private slots:
         window.findChild<QAction *>("actionSaveAs")->trigger();
         QCOMPARE(confirmations, 1);
         QVERIFY(view->document()->dirty());
+        QVERIFY(window.isWindowModified());
         QFile copyFile(copy);
         QVERIFY(copyFile.open(QIODevice::ReadOnly));
         QCOMPARE(copyFile.readAll(), QByteArray("ab"));
@@ -800,6 +1166,8 @@ private slots:
         QCOMPARE(confirmations, 2);
         QVERIFY(view->readOnly());
         QVERIFY(!view->document()->dirty());
+        QVERIFY(!window.isWindowModified());
+        QVERIFY(window.windowTitle().contains("copy.bin[*]"));
         QVERIFY(copyFile.open(QIODevice::ReadOnly));
         QCOMPARE(copyFile.readAll(), QByteArray::fromHex("ff62"));
         QFile originalFile(original);

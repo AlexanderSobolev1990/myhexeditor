@@ -26,6 +26,7 @@ public:
     bool readOnly() const;
     bool insertMode() const;
     bool textMode() const;
+    QByteArray encoding() const;
     void setReadOnly(bool value);
     void setBusy(bool value);
     void setInsertMode(bool value);
@@ -44,10 +45,8 @@ public:
     {
         return annotationsModified_;
     }
-    void markAnnotationsModified(bool value = true)
-    {
-        annotationsModified_ = value;
-    }
+    void markAnnotationsModified(bool value = true);
+    void markAnnotationsRecovered();
     void undo();
     void redo();
     Bytes encodeText(const QString &text) const;
@@ -59,6 +58,8 @@ signals:
     void cursorMoved();
     void readOnlyChanged(bool value);
     void insertModeChanged(bool value);
+    void encodingChanged();
+    void annotationsChanged();
     void tabRequested(int direction);
     void problem(const QString &message);
     void copyRequested();
@@ -109,8 +110,10 @@ private:
         std::size_t bytes;
     };
     std::vector<AnnotationState> annotationStates_;
+    std::vector<Annotation> savedAnnotations_;
     std::size_t annotationBytes_ = 0;
     bool annotationsPrepared_ = false, restoreAnnotations_ = false, annotationsModified_ = false;
+    bool annotationsBaselineKnown_ = true;
 };
 
 } // namespace Gui

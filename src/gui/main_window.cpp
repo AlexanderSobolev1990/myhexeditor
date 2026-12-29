@@ -46,6 +46,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <unistd.h>
 
@@ -148,6 +149,18 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     status_ = new QLabel(this);
     status_->setObjectName("documentStatus");
     statusBar()->addWidget(status_, 1);
+    modificationStatus_ = new QLabel(this);
+    modificationStatus_->setObjectName("modificationStatus");
+    modificationStatus_->setToolTip(text("Состояние данных относительно открытия или последнего сохранения",
+                                         "Data state relative to opening or the last successful save"));
+    statusBar()->addPermanentWidget(modificationStatus_);
+    annotationStatus_ = new QLabel(this);
+    annotationStatus_->setObjectName("annotationStatus");
+    annotationStatus_->setText(text("TAG: изменена", "TAG: modified"));
+    annotationStatus_->setToolTip(
+        text("Сохраните разметку командой «Экспорт TAG»", "Save annotations with Export TAG"));
+    annotationStatus_->hide();
+    statusBar()->addPermanentWidget(annotationStatus_);
     progress_ = new QProgressBar(this);
     progress_->setMaximumWidth(180);
     progress_->hide();
@@ -185,6 +198,13 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
             placeAnalysisPanels();
         }
     }
+    // Старые раскладки могли сохранять панель снизу или в отдельном окне.
+    removeToolBar(toolbar_);
+    addToolBar(Qt::TopToolBarArea, toolbar_);
+    toolbar_->setMovable(false);
+    toolbar_->setFloatable(false);
+    toolbar_->setAllowedAreas(Qt::TopToolBarArea);
+    toolbar_->show();
     addDocument(std::make_shared<Document>());
 }
 
@@ -260,9 +280,12 @@ void MainWindow::buildMenus()
         "QMenuBar::item { background: transparent; }"
         "QMenuBar::item:selected { background: palette(highlight); color: palette(highlighted-text); }");
     auto *file = menuBar()->addMenu(text("&Файл", "&File"));
-    auto *toolbar = addToolBar(text("Основное", "Main"));
+    auto *toolbar = toolbar_ = addToolBar(text("Основное", "Main"));
     toolbar->setObjectName("mainToolbar");
     toolbar->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    toolbar->setMovable(false);
+    toolbar->setFloatable(false);
+    toolbar->setAllowedAreas(Qt::TopToolBarArea);
     auto add = [&](QMenu *menu, const char *ru, const char *en, const char *name, const QKeySequence &shortcut,
                    const std::function<void()> &callback, bool tool = false) {
         auto *item = action(text(ru, en), name, shortcut, callback);
@@ -272,18 +295,13 @@ void MainWindow::buildMenus()
         }
         return item;
     };
-    add(
-        file, "Создать", "New", "actionNew", QKeySequence::New, [this] { addDocument(std::make_shared<Document>()); },
-        true);
-    add(
-        file, "Открыть…", "Open…", "actionOpen", QKeySequence::Open,
-        [this] {
-            const auto paths = QFileDialog::getOpenFileNames(this, text("Открыть файлы", "Open files"));
-            for( const auto &path : paths ) {
-                openPath(path);
-            }
-        },
-        true);
+    add(file, "Создать", "New", "actionNew", QKeySequence::New, [this] { addDocument(std::make_shared<Document>()); });
+    add(file, "Открыть…", "Open…", "actionOpen", QKeySequence::Open, [this] {
+        const auto paths = QFileDialog::getOpenFileNames(this, text("Открыть файлы", "Open files"));
+        for( const auto &path : paths ) {
+            openPath(path);
+        }
+    });
     auto *recent = file->addMenu(text("Последние файлы", "Recent files"));
     connect(recent, &QMenu::aboutToShow, this, [this, recent] {
         recent->clear();
@@ -298,10 +316,10 @@ void MainWindow::buildMenus()
         }
     });
     file->addSeparator();
-    add(
+    saveAction_ = add(
         file, "Сохранить", "Save", "actionSave", QKeySequence::Save, [this] { saveView(currentView(), false); }, true);
-    add(file, "Сохранить как…", "Save As…", "actionSaveAs", QKeySequence::SaveAs,
-        [this] { saveView(currentView(), true); });
+    saveAsAction_ = add(file, "Сохранить как…", "Save As…", "actionSaveAs", QKeySequence::SaveAs,
+                        [this] { saveView(currentView(), true); });
     add(file, "Экспорт диапазона…", "Export range…", "actionExport", QKeySequence("Ctrl+Alt+S"),
         [this] { exportSelection(); });
     add(file, "Закрыть вкладку", "Close tab", "actionClose", QKeySequence::Close,
@@ -310,7 +328,8 @@ void MainWindow::buildMenus()
     add(file, "Выход", "Quit", "actionQuit", QKeySequence::Quit, [this] { close(); });
 
     auto *edit = menuBar()->addMenu(text("&Правка", "&Edit"));
-    add(
+    toolbar->addSeparator();
+    undoAction_ = add(
         edit, "Отменить", "Undo", "actionUndo", QKeySequence::Undo,
         [this] {
             if( currentView() ) {
@@ -318,11 +337,14 @@ void MainWindow::buildMenus()
             }
         },
         true);
-    add(edit, "Повторить", "Redo", "actionRedo", QKeySequence::Redo, [this] {
-        if( currentView() ) {
-            currentView()->redo();
-        }
-    });
+    redoAction_ = add(
+        edit, "Повторить", "Redo", "actionRedo", QKeySequence::Redo,
+        [this] {
+            if( currentView() ) {
+                currentView()->redo();
+            }
+        },
+        true);
     edit->addSeparator();
     add(edit, "Вырезать", "Cut", "actionCut", QKeySequence::Cut, [this] { copy(true); });
     add(edit, "Копировать HEX", "Copy HEX", "actionCopy", QKeySequence::Copy, [this] { copy(); });
@@ -353,25 +375,23 @@ void MainWindow::buildMenus()
         [this] { runSearch(false, true); });
     add(search, "Найти все", "Find all", "actionFindAll", {}, [this] { runSearch(true); });
     add(search, "Заменить все…", "Replace all…", "actionReplaceAll", QKeySequence::Replace, [this] { replaceAll(); });
-    add(
-        search, "Перейти к адресу…", "Go to offset…", "actionGoto", QKeySequence("Ctrl+G"),
-        [this] {
-            auto *view = currentView();
-            if( !view ) {
-                return;
-            }
-            bool accepted = false;
-            const auto value = QInputDialog::getText(this, text("Переход", "Go to offset"),
-                                                     text("Адрес: DEC или 0xHEX", "Address: DEC or 0xHEX"),
-                                                     QLineEdit::Normal, offsetText(view->cursor()), &accepted);
-            if( accepted ) {
-                const auto offset = parseOffset(value.toStdString());
-                checkRange(offset, 0, view->snapshot().size());
-                view->setCursor(offset);
-            }
-        },
-        true);
+    add(search, "Перейти к адресу…", "Go to offset…", "actionGoto", QKeySequence("Ctrl+G"), [this] {
+        auto *view = currentView();
+        if( !view ) {
+            return;
+        }
+        bool accepted = false;
+        const auto value = QInputDialog::getText(this, text("Переход", "Go to offset"),
+                                                 text("Адрес: DEC или 0xHEX", "Address: DEC or 0xHEX"),
+                                                 QLineEdit::Normal, offsetText(view->cursor()), &accepted);
+        if( accepted ) {
+            const auto offset = parseOffset(value.toStdString());
+            checkRange(offset, 0, view->snapshot().size());
+            view->setCursor(offset);
+        }
+    });
 
+    toolbar->addSeparator();
     editMode_ = new QCheckBox("Edit mode", toolbar);
     editMode_->setObjectName("editMode");
     editMode_->setToolTip(text("Разрешить изменение текущего документа", "Allow editing the current document"));
@@ -539,6 +559,7 @@ void MainWindow::buildPanels()
     auto *detailWidget = new QWidget(detailDock);
     auto *layout = new QVBoxLayout(detailWidget);
     encoding_ = new QComboBox(detailWidget);
+    encoding_->setObjectName("documentEncoding");
     encoding_->addItems({"ISO-8859-1", "Windows-1251", "KOI8-R", "UTF-8", "UTF-16LE", "UTF-16BE"});
     layout->addWidget(encoding_);
     auto *detailTabs = new QTabWidget(detailWidget);
@@ -617,7 +638,7 @@ void MainWindow::addDocument(std::shared_ptr<Document> document)
     if( settings.contains("font") ) {
         view->setFont(settings.value("font").value<QFont>());
     }
-    view->setEncoding(encoding_->currentText().toLatin1());
+    view->setEncoding(settings.value("encoding", "ISO-8859-1").toByteArray());
     tabs_->addTab(view, text("Без имени", "Untitled"));
     tabs_->setCurrentWidget(view);
     connect(view, &HexView::changed, this, [this, view] {
@@ -631,6 +652,11 @@ void MainWindow::addDocument(std::shared_ptr<Document> document)
     connect(view, &HexView::cursorMoved, this, [this] { updateDetails(); });
     connect(view, &HexView::readOnlyChanged, this, [this] { refresh(); });
     connect(view, &HexView::insertModeChanged, this, [this] { refresh(); });
+    connect(view, &HexView::encodingChanged, this, [this] { refresh(); });
+    connect(view, &HexView::annotationsChanged, this, [this] {
+        refresh();
+        checkpointTimer_->start();
+    });
     connect(view, &HexView::tabRequested, this, &MainWindow::switchTab);
     connect(view, &HexView::problem, this,
             [this](const QString &message) { QMessageBox::warning(this, "myhexeditor", message); });
@@ -661,7 +687,8 @@ void MainWindow::openPath(const QString &path)
     }
     auto document = std::make_shared<Document>(pathBytes(absolute));
     auto *empty = currentView();
-    const bool removeEmpty = empty && empty->document()->path().empty() && !empty->document()->dirty();
+    const bool removeEmpty =
+        empty && empty->document()->path().empty() && !empty->document()->dirty() && !empty->annotationsDirty();
     addDocument(document);
     const auto tagsPath = absolute + ".tags";
     if( QFileInfo::exists(tagsPath) ) {
@@ -669,6 +696,7 @@ void MainWindow::openPath(const QString &path)
             auto tags = importTags(pathBytes(tagsPath), document->size());
             validateAnnotations(tags);
             currentView()->annotations = std::move(tags);
+            currentView()->markAnnotationsModified(false);
         } catch( const std::exception &error ) {
             statusBar()->showMessage(QString::fromUtf8(error.what()), 10000);
         }
@@ -696,7 +724,7 @@ void MainWindow::openRecovered(std::unique_ptr<Document> document)
             auto annotations = importTags(tags, currentView()->snapshot().size());
             validateAnnotations(annotations);
             currentView()->annotations = std::move(annotations);
-            currentView()->markAnnotationsModified();
+            currentView()->markAnnotationsRecovered();
         } catch( const std::exception &error ) {
             QMessageBox::warning(this, "myhexeditor", QString::fromUtf8(error.what()));
         }
@@ -709,14 +737,29 @@ void MainWindow::refresh()
         auto *view = static_cast<HexView *>(tabs_->widget(i));
         const auto path = QString::fromStdString(view->document()->path());
         tabs_->setTabText(i, (path.isEmpty() ? text("Без имени", "Untitled") : QFileInfo(path).fileName()) +
-                                 (view->document()->dirty() ? " *" : ""));
-        tabs_->setTabToolTip(i, path);
+                                 (view->document()->dirty() ? " *" : "") + (view->annotationsDirty() ? " [TAG*]" : ""));
+        tabs_->setTabToolTip(i, path + (view->annotationsDirty()
+                                            ? "\n" + text("Разметка TAG не сохранена", "TAG annotations are not saved")
+                                            : QString()));
     }
     auto *view = currentView();
-    setWindowTitle((view && !view->document()->path().empty()
-                        ? QFileInfo(QString::fromStdString(view->document()->path())).fileName() + " — "
-                        : QString()) +
-                   "myhexeditor");
+    const bool modified = view && view->document()->dirty();
+    const auto path = view ? QString::fromStdString(view->document()->path()) : QString();
+    const auto name = path.isEmpty() ? text("Без имени", "Untitled") : QFileInfo(path).fileName();
+    setWindowTitle(view ? name + "[*]" + (view->annotationsDirty() ? " [TAG*]" : "") + " — myhexeditor"
+                        : QString("myhexeditor"));
+    setWindowModified(modified);
+    if( modificationStatus_ ) {
+        modificationStatus_->setText(!view            ? QString()
+                                     : modified       ? text("Данные изменены", "Data modified")
+                                     : path.isEmpty() ? text("Новый файл", "New file")
+                                                      : text("Без изменений", "Unmodified"));
+        annotationStatus_->setVisible(view && view->annotationsDirty());
+    }
+    if( encoding_ && view ) {
+        const QSignalBlocker block(encoding_);
+        encoding_->setCurrentText(QString::fromLatin1(view->encoding()));
+    }
     if( editMode_ ) {
         const QSignalBlocker block(editMode_);
         editMode_->setChecked(view && !view->readOnly());
@@ -731,7 +774,22 @@ void MainWindow::refresh()
         insertMode_->setChecked(view && view->insertMode());
         insertMode_->setEnabled(view && !busy_);
     }
+    updateActionState();
     updateDetails();
+}
+
+void MainWindow::updateActionState()
+{
+    for( auto *item : actions_ ) {
+        item->setEnabled(!busy_);
+    }
+    const auto *view = currentView();
+    const bool available = view && !busy_;
+    const bool editable = available && !view->readOnly();
+    saveAction_->setEnabled(editable && (view->document()->dirty() || view->document()->path().empty()));
+    saveAsAction_->setEnabled(available);
+    undoAction_->setEnabled(editable && view->document()->canUndo());
+    redoAction_->setEnabled(editable && view->document()->canRedo());
 }
 
 void MainWindow::updateDetails()
@@ -832,8 +890,11 @@ void MainWindow::saveView(HexView *view, bool saveAs, std::function<void()> afte
 
 void MainWindow::checkpointView(HexView *view)
 {
+    const auto tags = view->document()->sessionPath() + "/annotations.tags";
     if( view->annotationsDirty() ) {
-        exportTags(view->document()->sessionPath() + "/annotations.tags", view->document()->path(), view->annotations);
+        exportTags(tags, view->document()->path(), view->annotations);
+    } else if( ::unlink(tags.c_str()) != 0 && errno != ENOENT ) {
+        throw Error(systemError("remove stale annotation checkpoint", tags));
     }
     view->document()->checkpoint(view->annotationsDirty());
 }
@@ -1280,12 +1341,14 @@ void MainWindow::replaceAll()
                                                     [](const Annotation &tag) { return tag.begin >= tag.end; }),
                                      result.annotations.end());
             result.snapshot = replaced.snapshot;
-            result.text = QString::number(replaced.count);
+            result.replacements = replaced.count;
             return result;
         },
         [this, view](JobResult result) {
-            view->analyzedEdit(result.snapshot, std::move(result.annotations));
-            statusBar()->showMessage(text("Замен: ", "Replacements: ") + result.text, 8000);
+            if( result.replacements ) {
+                view->analyzedEdit(result.snapshot, std::move(result.annotations));
+            }
+            statusBar()->showMessage(text("Замен: ", "Replacements: ") + QString::number(result.replacements), 8000);
         });
 }
 
@@ -1410,10 +1473,10 @@ void MainWindow::addAnnotation()
     if( !color.isValid() ) {
         return;
     }
-    view->markAnnotationsModified();
-    checkpointTimer_->start();
     view->annotations.push_back(
         {selected.first, selected.first + selected.second, name.toStdString(), color.name().toStdString()});
+    view->markAnnotationsModified();
+    checkpointTimer_->start();
     std::vector<Result> rows;
     for( const auto &tag : view->annotations ) {
         rows.push_back({tag.begin, tag.end - tag.begin, QString::fromStdString(tag.text)});
@@ -1464,11 +1527,7 @@ bool MainWindow::exportAnnotations()
     exportTags(pathBytes(path), view->document()->path(), view->annotations);
     view->markAnnotationsModified(false);
     ::unlink((view->document()->sessionPath() + "/annotations.tags").c_str());
-    if( view->document()->dirty() ) {
-        view->document()->checkpoint();
-    } else {
-        ::unlink((view->document()->sessionPath() + "/recovery.bin").c_str());
-    }
+    view->document()->checkpoint();
     return true;
 }
 
@@ -1504,12 +1563,10 @@ void MainWindow::setBusy(bool value)
     tabs_->tabBar()->setEnabled(!value);
     editMode_->setEnabled(!value && currentView());
     insertMode_->setEnabled(!value && currentView());
-    for( auto *item : actions_ ) {
-        item->setEnabled(!value);
-    }
     for( int i = 0; i < tabs_->count(); ++i ) {
         static_cast<HexView *>(tabs_->widget(i))->setBusy(value);
     }
+    refresh();
 }
 
 void MainWindow::startJob(const QString &title, std::function<JobResult(const Task &)> work,
@@ -1562,6 +1619,7 @@ void MainWindow::pollJob()
             throw;
         }
     });
+    refresh();
 }
 
 } // namespace Gui

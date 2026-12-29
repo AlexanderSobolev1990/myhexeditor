@@ -38,6 +38,7 @@ struct Node
 namespace
 {
 using Tree = std::shared_ptr<const Node>;
+constexpr std::size_t NoOpComparisonLimit = 1024 * 1024;
 unsigned height(const Tree &tree)
 {
     return tree ? tree->height : 0;
@@ -469,6 +470,9 @@ void Document::redo()
 
 void Document::commit(Snapshot next)
 {
+    if( next.sameIdentity(snapshot()) ) {
+        return;
+    }
     // Подготовить новую историю до изменения состояния: bad_alloc оставляет документ прежним.
     std::vector<Snapshot> history(history_.begin(), history_.begin() + static_cast<std::ptrdiff_t>(position_ + 1));
     history.push_back(std::move(next));
@@ -481,10 +485,21 @@ void Document::commit(Snapshot next)
 
 void Document::replaceSnapshot(Offset offset, Offset removed, const Snapshot &data)
 {
+    checkRange(offset, removed, size());
+    checkedAdd(size() - removed, data.size());
     if( !removed && !data.size() ) {
         return;
     }
-    commit(snapshot().replaced(offset, removed, data));
+    const auto current = snapshot();
+    if( offset == 0 && removed == size() && data.sameIdentity(current) ) {
+        return;
+    }
+    // Проверять только небольшой заменяемый диапазон, не сканируя большие файлы и шаблоны.
+    if( removed == data.size() && removed <= NoOpComparisonLimit &&
+        current.read(offset, static_cast<std::size_t>(removed)) == data.read(0, static_cast<std::size_t>(removed)) ) {
+        return;
+    }
+    commit(current.replaced(offset, removed, data));
 }
 
 Snapshot Snapshot::replaced(Offset offset, Offset removed, const Snapshot &data) const
@@ -517,6 +532,9 @@ void Document::replace(Offset offset, Offset removed, const Bytes &data)
 {
     checkRange(offset, removed, size());
     checkedAdd(size() - removed, data.size());
+    if( removed == data.size() && removed <= NoOpComparisonLimit && snapshot().read(offset, data.size()) == data ) {
+        return;
+    }
     Snapshot inserted;
     if( !data.empty() ) {
         const auto start = additions_->append(data.data(), data.size());
@@ -723,11 +741,7 @@ void Document::finishSave(const PreparedSave &prepared)
     origin_ = std::move(source);
     path_ = prepared.path;
     // Разметка GUI хранится отдельно, но ей по-прежнему нужен актуальный снимок документа.
-    if( ::access((session_ + "/annotations.tags").c_str(), F_OK) == 0 ) {
-        checkpoint(true);
-    } else {
-        ::unlink((session_ + "/recovery.bin").c_str());
-    }
+    checkpoint();
 }
 
 void Document::save(const std::string &path, const Task &task)

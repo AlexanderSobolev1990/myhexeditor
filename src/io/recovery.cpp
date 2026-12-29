@@ -83,7 +83,24 @@ void checkStamp(std::istream &in, const struct stat &st)
 
 void Document::checkpoint(bool force) const
 {
-    if( !dirty() && !force ) {
+    if( !dirty() && !force && ::access((session_ + "/annotations.tags").c_str(), F_OK) != 0 ) {
+        if( ::unlink((session_ + "/recovery.bin").c_str()) != 0 ) {
+            if( errno != ENOENT ) {
+                throw Error(systemError("remove stale recovery manifest", session_));
+            }
+            return;
+        }
+        const int directory = ::open(session_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if( directory < 0 ) {
+            throw Error(systemError("open recovery directory", session_));
+        }
+        const auto synced = ::fsync(directory);
+        const auto error = errno;
+        ::close(directory);
+        errno = error;
+        if( synced != 0 ) {
+            throw Error(systemError("sync recovery directory", session_));
+        }
         return;
     }
     const auto state = snapshot();

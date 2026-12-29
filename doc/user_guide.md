@@ -12,6 +12,28 @@ Files and new documents open read-only. **Edit mode** enables editing in the cur
 and turns red. **Insert mode** enables insertion; an unchecked box means overwrite.
 Both boxes start unchecked and are independent for each tab.
 
+Панель под меню закреплена сверху: её нельзя перемещать или отделять от окна.
+На ней находятся Save, Undo, Redo и переключатели режимов. New/Open доступны в меню «Файл»;
+переход к адресу — в меню «Поиск» и по Ctrl+G. Save, Undo и Redo доступны только когда
+операция применима к текущей вкладке; на время фоновой операции они блокируются. /
+The toolbar is fixed below the menu and cannot be moved or detached. It contains Save,
+Undo, Redo and the mode switches. New/Open are in File; Go to offset is in Search and on Ctrl+G.
+Save, Undo and Redo are enabled only when applicable to the current tab and are disabled during background work.
+
+Звёздочка `*` у имени вкладки и в заголовке окна означает несохранённую версию данных.
+Постоянный индикатор в строке состояния показывает «Данные изменены», «Без изменений» или «Новый файл».
+Точка отсчёта — открытие файла или последнее успешное сохранение. Undo/Redo обновляют индикатор;
+отмена сохранения и выключение Edit mode его не сбрасывают. Сохранение не очищает историю Undo. /
+An asterisk `*` beside a tab name and in the window title marks an unsaved data version.
+A permanent status indicator shows Data modified, Unmodified or New file. The reference state is
+the opened file or the last successful save. Undo/Redo update the indicator; cancelling a save
+or turning Edit mode off does not clear it. Saving keeps undo history.
+
+Одинаковые замены диапазонов до 1 МиБ не создают новую правку. Индикатор отслеживает состояние
+истории; ручное восстановление прежних байтов несколькими правками может оставить звёздочку. /
+Identical replacements of ranges up to 1 MiB do not create an edit. The indicator tracks history
+states; manually restoring earlier bytes through several edits may leave the asterisk visible.
+
 | Клавиши / Keys | Действие / Action |
 | --- | --- |
 | Ctrl+O, Ctrl+N | Открыть, создать / Open, new |
@@ -45,6 +67,13 @@ case-insensitive matching applies to ASCII. Comparison, hashes and XOR export ar
 и применять как шаблон относительно курсора. Сохраняйте разметку командой «Экспорт TAG». /
 A `file.bin.tags` file loads alongside `file.bin`; wxHexEditor TAG files can be imported
 and applied as templates relative to the cursor. Save annotations with Export TAG.
+
+Несохранённая разметка отмечается отдельно: `[TAG*]` на вкладке и «TAG: изменена» в строке состояния.
+Обычный Save сохраняет данные; «Экспорт TAG» сохраняет разметку и снимает её отметку.
+Выбранная кодировка независима для каждой вкладки; список кодировок показывает значение активной вкладки. /
+Unsaved annotations have a separate `[TAG*]` tab marker and TAG: modified status indicator.
+Save writes the binary data; Export TAG writes the annotations and clears their marker.
+Each tab has its own encoding, and the encoding selector follows the active tab.
 
 Язык выбирается в «Настройки → Язык / Language» и применяется после перезапуска.
 Настройки: `$XDG_CONFIG_HOME/myhexeditor/myhexeditor.conf`, по умолчанию
@@ -151,6 +180,11 @@ GUI создаёт контрольную точку через секунду �
 Восстанавливается последняя контрольная точка без истории Undo предыдущего процесса. /
 The GUI checkpoints one second after the last edit; the TUI checkpoints each completed edit.
 Recovery restores the latest checkpoint without the previous process's undo history.
+
+После возврата через Undo к сохранённому состоянию устаревшая контрольная точка удаляется,
+если нет несохранённой TAG-разметки. Отменённые правки не предлагаются к восстановлению. /
+After undoing back to the saved state, the stale checkpoint is removed when there are no
+unsaved TAG annotations. Undone edits are no longer offered for recovery.
 
 Файлы-источники должны оставаться доступны и соответствовать контрольной точке. Сохраняйте файлы сессии
 и скрытые `.myhexeditor-history-*`, пока нужно восстановление; обычное закрытие очищает сессию.
