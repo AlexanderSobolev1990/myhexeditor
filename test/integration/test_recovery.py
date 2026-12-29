@@ -74,13 +74,42 @@ with tempfile.TemporaryDirectory(prefix="myhex-recovery-") as directory:
     assert output.read_bytes() == b"\xff123456789"
     assert source.read_bytes() == original
     assert subprocess.check_output([cli, "sessions"], env=env, text=True, timeout=5) == ""
+
+    # Undo must invalidate the old checkpoint before an actual process crash.
+    with Session(source) as session:
+        session.wait(lambda screen: screen.line(1).startswith("RO "))
+        os.write(session.master, b"\x1bOS")
+        session.wait(lambda screen: screen.line(1).startswith("RW "))
+        os.write(session.master, b"FF")
+        session.wait(lambda screen: screen.line(4)[18:20] == "FF")
+        os.write(session.master, b"\x1a")  # Ctrl+Z.
+        session.wait(lambda screen: screen.line(4)[18:20] == "30" and not screen.line(0).rstrip().endswith(" *"))
+        assert subprocess.check_output([cli, "sessions"], env=env, text=True, timeout=5) == ""
+        session.process.kill()
+        assert session.process.wait(timeout=5) == -signal.SIGKILL
+    assert source.read_bytes() == original
+    assert subprocess.check_output([cli, "sessions"], env=env, text=True, timeout=5) == ""
+
+    # Replacing a byte with itself must stay clean in the real TUI as well.
+    with Session(source) as session:
+        session.wait(lambda screen: screen.line(1).startswith("RO "))
+        os.write(session.master, b"\x1bOS")
+        session.wait(lambda screen: screen.line(1).startswith("RW "))
+        os.write(session.master, b"30")
+        session.wait(lambda screen: "address HEX 0x1 |" in screen.line(1))
+        assert not session.screen.line(0).rstrip().endswith(" *")
+        os.write(session.master, b"\x1b[21~")  # F10 exits a clean document without a save prompt.
+        assert session.process.wait(timeout=5) == 0
+    assert source.read_bytes() == original
+
     large = root / "cancel-hash.bin"
     with large.open("wb") as stream:
         stream.truncate(1024**4)
+    previous_sessions = set((root / "state" / "myhexeditor").glob("session-*"))
     process = subprocess.Popen([cli, "hash", str(large)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         deadline = time.monotonic() + 5
-        while not any((root / "state" / "myhexeditor").glob("session-*")):
+        while not set((root / "state" / "myhexeditor").glob("session-*")).difference(previous_sessions):
             assert time.monotonic() < deadline, "CLI did not open the document"
             assert process.poll() is None, process.returncode
             time.sleep(0.01)
@@ -92,4 +121,4 @@ with tempfile.TemporaryDirectory(prefix="myhex-recovery-") as directory:
             process.kill()
             process.wait(timeout=5)
         process.stderr.close()
-print("TUI SIGKILL, read-only recovery, SIGTERM, CLI export and hash cancellation passed; original unchanged")
+print("TUI crash recovery, clean-state Undo, identical edits, SIGTERM, CLI export and hash cancellation passed")

@@ -20,6 +20,7 @@ class QPushButton;
 class QTabWidget;
 class QTableView;
 class QTimer;
+class QToolBar;
 
 namespace myhexeditor
 {
@@ -59,6 +60,7 @@ private:
         std::vector<Difference> differences;
         std::vector<Annotation> annotations;
         Snapshot snapshot;
+        Offset replacements = 0;
     };
     QString text(const char *ru, const char *en) const;
     QAction *action(const QString &caption, const QString &name, const QKeySequence &shortcut,
@@ -69,6 +71,7 @@ private:
     void placeAnalysisPanels();
     void addDocument(std::shared_ptr<Document> document);
     void refresh();
+    void updateActionState();
     void switchTab(int direction);
     void updateDetails();
     void saveView(HexView *view, bool saveAs, std::function<void()> after = {}, bool confirmed = false);
@@ -103,7 +106,9 @@ private:
     QLineEdit *pattern_ = nullptr, *replacement_ = nullptr;
     QComboBox *searchType_ = nullptr, *encoding_ = nullptr;
     QCheckBox *ignoreCase_ = nullptr, *editMode_ = nullptr, *insertMode_ = nullptr;
-    QLabel *status_ = nullptr;
+    QLabel *status_ = nullptr, *modificationStatus_ = nullptr, *annotationStatus_ = nullptr;
+    QToolBar *toolbar_ = nullptr;
+    QAction *saveAction_ = nullptr, *saveAsAction_ = nullptr, *undoAction_ = nullptr, *redoAction_ = nullptr;
     QProgressBar *progress_ = nullptr;
     QPushButton *cancel_ = nullptr;
     QTimer *jobTimer_ = nullptr, *checkpointTimer_ = nullptr;

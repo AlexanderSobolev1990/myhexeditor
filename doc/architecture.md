@@ -38,6 +38,13 @@ Streaming operations use 1 MiB buffers.
 Undo history is limited to 4096 states. The edit file retains appended data until the session closes;
 memory use depends on the number of edits, while disk use depends on added data and retained history.
 
+Признак `dirty()` сравнивает идентичность текущего и сохранённого снимков; Save переносит сохранённую
+точку, сохраняя Undo/Redo. Для одинаковых замен до 1 МиБ новая версия не создаётся; больших диапазонов
+эта проверка не сканирует. Это признак версии истории, а не полное побайтовое сравнение с файлом. /
+`dirty()` compares current and saved snapshot identities. Save moves the saved point while retaining
+undo/redo. Identical replacements up to 1 MiB do not create a version; this check does not scan larger
+ranges. The flag identifies a history version rather than performing a full byte comparison with the file.
+
 ## 3. Сохранение и восстановление / Saving and recovery
 
 Сохранение проверяет назначение, пишет временный файл рядом с ним, выполняет `fsync`,
@@ -53,6 +60,13 @@ Detected external changes block the operation; `flock` is an advisory lock.
 A checkpoint contains the document snapshot, source references and SHA-256 checksums.
 Edited data is synchronized before the checkpoint file is replaced.
 Session directories use mode 0700 and files use 0600; a lock protects active sessions.
+
+Контрольная точка чистого документа удаляется с синхронизацией каталога, чтобы после аварии
+не восстановились отменённые правки. Несохранённая разметка GUI сохраняет свою контрольную точку
+даже при чистых бинарных данных. Файлы истории при этом остаются доступны Undo/Redo. /
+A clean document invalidates its checkpoint and syncs the directory so a crash cannot restore
+undone edits. Unsaved GUI annotations retain a checkpoint even when the binary data is clean.
+Undo/redo history files remain available.
 
 ## 4. Интерфейсы и анализ / Interfaces and analysis
 

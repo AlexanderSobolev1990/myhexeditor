@@ -43,6 +43,10 @@ with tempfile.TemporaryDirectory(prefix="myhex-cli-") as directory:
     assert not (root / "invalid").exists()
     run("extract", source, "--offset", "2", "--length", "3", "--output", root / "extracted")
     assert (root / "extracted").read_bytes() == b"cab"
+    run("patch", source, "--offset", "0", "--hex", "61", "--output", root / "identical")
+    assert (root / "identical").read_bytes() == source.read_bytes()
+    run("replace", source, "--text", "absent", "--with", "00", "--output", root / "no-matches")
+    assert (root / "no-matches").read_bytes() == source.read_bytes()
     run("xor", source, "--hex", "0102", "--output", root / "xor")
     assert (root / "xor").read_bytes() == bytes(value ^ (1, 2)[i % 2] for i, value in enumerate(source.read_bytes()))
     run("delete", source, "--offset", "2", "--length", "3", "--output", root / "deleted")

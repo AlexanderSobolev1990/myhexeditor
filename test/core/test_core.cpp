@@ -6,6 +6,23 @@ int main()
 {
     return run([] {
         Temporary temporary;
+        temporary.write("unchanged.bin", {0x41, 0x42, 0x43});
+        Document unchanged(temporary.file("unchanged.bin"));
+        const auto initial = unchanged.snapshot();
+        unchanged.replace(0, 1, {0x41});
+        unchanged.fill(0, 3, 3, {0x41, 0x42, 0x43});
+        unchanged.applySnapshot(initial);
+        unchanged.replaceSnapshot(1, 1, initial.slice(1, 1));
+        CHECK(!unchanged.dirty() && !unchanged.canUndo());
+        CHECK(unchanged.snapshot().sameIdentity(initial));
+        unchanged.replace(0, 1, {0x58});
+        unchanged.undo();
+        unchanged.replace(0, 1, {0x41});
+        CHECK(!unchanged.dirty() && unchanged.canRedo());
+        unchanged.redo();
+        CHECK(unchanged.snapshot().read(0, 3) == Bytes({0x58, 0x42, 0x43}));
+        expectError([&] { unchanged.replaceSnapshot(4, 0, Snapshot()); });
+
         Document document;
         CHECK(document.size() == 0 && !document.dirty());
         std::mt19937 generator(0x94175);
@@ -27,13 +44,16 @@ int main()
                 for( auto &byte : inserted ) {
                     byte = static_cast<std::uint8_t>(generator());
                 }
+                auto next = model;
+                next.erase(next.begin() + static_cast<std::ptrdiff_t>(offset),
+                           next.begin() + static_cast<std::ptrdiff_t>(offset + removed));
+                next.insert(next.begin() + static_cast<std::ptrdiff_t>(offset), inserted.begin(), inserted.end());
                 document.replace(offset, removed, inserted);
-                if( !removed && inserted.empty() ) {
+                if( next == model ) {
+                    CHECK(document.snapshot().read(0, model.size()) == model);
                     continue;
                 }
-                model.erase(model.begin() + static_cast<std::ptrdiff_t>(offset),
-                            model.begin() + static_cast<std::ptrdiff_t>(offset + removed));
-                model.insert(model.begin() + static_cast<std::ptrdiff_t>(offset), inserted.begin(), inserted.end());
+                model = std::move(next);
                 versions.resize(index + 1);
                 versions.push_back(model);
                 ++index;

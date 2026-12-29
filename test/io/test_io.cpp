@@ -27,6 +27,28 @@ int main()
         CHECK(::rmdir(previousRoot.c_str()) == 0);
         const Bytes initial = {0, 1, 2, 3, 4, 5};
         temporary.write("file.bin", initial);
+        {
+            Document clean(temporary.file("file.bin"));
+            const auto manifest = clean.sessionPath() + "/recovery.bin";
+            clean.replace(0, 1, {0xff});
+            clean.checkpoint();
+            CHECK(::access(manifest.c_str(), F_OK) == 0);
+            clean.undo();
+            clean.checkpoint();
+            CHECK(!clean.dirty() && ::access(manifest.c_str(), F_OK) != 0);
+            clean.redo();
+            clean.checkpoint();
+            CHECK(clean.dirty() && ::access(manifest.c_str(), F_OK) == 0);
+            clean.undo();
+            const auto tags = clean.sessionPath() + "/annotations.tags";
+            exportTags(tags, clean.path(), {{0, 1, "unsaved annotation", "#abcdef"}});
+            clean.checkpoint(true);
+            clean.checkpoint();
+            CHECK(::access(manifest.c_str(), F_OK) == 0);
+            CHECK(::unlink(tags.c_str()) == 0);
+            clean.checkpoint();
+            CHECK(::access(manifest.c_str(), F_OK) != 0);
+        }
         Document document(temporary.file("file.bin"));
         document.replace(2, 2, {9, 8, 7});
         document.save(temporary.file("file.bin"));
@@ -84,6 +106,33 @@ int main()
         expectError([&] { Document::recover(session); });
         recovered->save(temporary.file("recovered"));
         CHECK(!recovered->dirty());
+
+        // После Undo до сохранённого состояния авария не должна воскресить отменённую правку.
+        const auto undone = ::fork();
+        CHECK(undone >= 0);
+        if( undone == 0 ) {
+            try {
+                Document clean(temporary.file("file.bin"));
+                clean.replace(0, 1, {0xaa});
+                clean.checkpoint();
+                clean.undo();
+                clean.checkpoint();
+                CHECK(!clean.dirty());
+                std::ofstream out(sessionRecord);
+                out << clean.sessionPath();
+                out.close();
+                ::_exit(0);
+            } catch( ... ) {
+                ::_exit(1);
+            }
+        }
+        CHECK(::waitpid(undone, &status, 0) == undone && status == 0);
+        record.close();
+        record.open(sessionRecord);
+        std::getline(record, session);
+        CHECK(recoverySessions().empty());
+        expectError([&] { Document::recover(session); });
+        removeSession(session);
 
         const auto failed = ::fork();
         CHECK(failed >= 0);
